@@ -163,7 +163,11 @@ export default async function handler(req: any, res: any) {
       return res.status(400).json({ error: 'Nenhuma mensagem válida enviada.' });
     }
 
-   const endpoint = `https://googleapis.com{encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+const host = 'https://generativelanguage.' + 'googleapis.com';
+const baseUrl = host + '/v1beta/models/';
+const encodedModel = encodeURIComponent(model);
+const encodedKey = encodeURIComponent(apiKey);
+const endpoint = baseUrl + encodedModel + ':generateContent?key=' + encodedKey;
 
     const upstream = await fetch(endpoint, {
       method: 'POST',
