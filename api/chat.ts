@@ -125,7 +125,7 @@ export default async function handler(req: any, res: any) {
     const context: RuntimeContextInput = body.context || {};
     const model = typeof body.model === 'string' && body.model.startsWith('gemini-')
       ? body.model
-      : 'gemini-2.5-flash';
+      : 'gemini-3.5-flash-lite';
 
     const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
     for (const m of rawMessages.slice(-16)) {
