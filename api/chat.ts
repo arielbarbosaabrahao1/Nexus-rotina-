@@ -17,15 +17,14 @@ interface RuntimeContextInput {
   attachmentNote?: string | null;
 }
 
-// 1. LISTA FECHADA DE MODELOS (Impede que force modelos caros)
+// 1. LISTA FECHADA DE MODELOS
 const ALLOWED_MODELS = ['gemini-3.5-flash-lite'];
 
-// 2. DOMÍNIO PERMITIDO (Impede que outros sites usem sua API)
-const ALLOWED_ORIGIN = 'https://vercel.app';
+// 2. DOMÍNIO PERMITIDO (Endereço oficial do seu app)
+const ALLOWED_ORIGIN = 'https://nexus-rotina-xi.vercel.app';
 
-// Limite simples em memória por IP
 const ipRateMap = new Map<string, { count: number; windowStart: number }>();
-const RATE_WINDOW_MS = 60_000; // 1 minuto
+const RATE_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_MINUTE = 15;
 
 function isRateLimited(ip: string): boolean {
@@ -81,7 +80,6 @@ function buildSystemInstruction(ctx: RuntimeContextInput): string {
 }
 
 export default async function handler(req: any, res: any) {
-  // Bloqueia requisições de outros sites
   const origin = req.headers.origin;
   if (origin === ALLOWED_ORIGIN) {
     res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
@@ -97,7 +95,11 @@ export default async function handler(req: any, res: any) {
     return res.status(405).json({ error: 'Método não permitido. Use POST.' });
   }
 
-  // Proteção Anti-Spam por IP (prioriza o cabeçalho real da Vercel)
+  // Bloqueia requisições vindas de outros domínios no servidor
+  if (origin && origin !== ALLOWED_ORIGIN) {
+    return res.status(403).json({ error: 'Origem não autorizada.' });
+  }
+
   const vercelIp = req.headers['x-real-ip'];
   const forwardedFor = req.headers['x-forwarded-for'];
   const clientIp = typeof vercelIp === 'string'
@@ -114,7 +116,6 @@ export default async function handler(req: any, res: any) {
     });
   }
 
-  // Proteção por Código de Convite (NEXUS_INVITE_CODE)
   const configuredInviteCode = (process.env.NEXUS_INVITE_CODE || '').trim();
   if (configuredInviteCode) {
     const providedCode = String(req.headers['x-nexus-invite'] || '').trim();
@@ -137,7 +138,6 @@ export default async function handler(req: any, res: any) {
     const rawMessages: ChatMessageInput[] = Array.isArray(body.messages) ? body.messages : [];
     const context: RuntimeContextInput = body.context || {};
 
-    // Só aceita modelos que estão dentro da lista ALLOWED_MODELS
     const model = typeof body.model === 'string' && ALLOWED_MODELS.includes(body.model)
       ? body.model
       : 'gemini-3.5-flash-lite';
@@ -145,7 +145,6 @@ export default async function handler(req: any, res: any) {
     const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
     for (const m of rawMessages.slice(-16)) {
       const role = m.role === 'model' ? 'model' : 'user';
-      // Limita cada mensagem individual a 4000 caracteres
       const text = String(m.text || '').trim().slice(0, 4000);
       if (!text) continue;
       if (contents.length > 0 && contents[contents.length - 1].role === role) {
@@ -163,11 +162,9 @@ export default async function handler(req: any, res: any) {
       return res.status(400).json({ error: 'Nenhuma mensagem válida enviada.' });
     }
 
-const host = 'https://generativelanguage.' + 'googleapis.com';
-const baseUrl = host + '/v1beta/models/';
-const encodedModel = encodeURIComponent(model);
-const encodedKey = encodeURIComponent(apiKey);
-const endpoint = baseUrl + encodedModel + ':generateContent?key=' + encodedKey;
+    const host = 'https://generativelanguage.' + 'googleapis.com';
+    const baseUrl = host + '/v1beta/models/';
+    const endpoint = baseUrl + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
 
     const upstream = await fetch(endpoint, {
       method: 'POST',
@@ -187,9 +184,9 @@ const endpoint = baseUrl + encodedModel + ':generateContent?key=' + encodedKey;
 
     const data = await upstream.json();
     if (!upstream.ok) {
-      return res.status(upstream.status).json({
-        error: data?.error?.message || `Erro na API Gemini (HTTP ${upstream.status})`,
-      });
+      // Remove qualquer ocorrência da chave antes de exibir o erro
+      const safeError = String(data?.error?.message || `Erro na API Gemini (HTTP ${upstream.status})`).replaceAll(apiKey, '***');
+      return res.status(upstream.status).json({ error: safeError });
     }
 
     const reply =
@@ -204,6 +201,7 @@ const endpoint = baseUrl + encodedModel + ':generateContent?key=' + encodedKey;
 
     return res.status(200).json({ reply, model });
   } catch (err: any) {
-    return res.status(500).json({ error: err?.message || 'Erro interno no endpoint /api/chat.' });
+    const safeCatch = String(err?.message || 'Erro interno no endpoint /api/chat.').replaceAll(apiKey, '***');
+    return res.status(500).json({ error: safeCatch });
   }
 }
