@@ -1,3 +1,5 @@
+import { logAppEvent } from '../src/lib/db';
+
 interface ChatMessageInput {
   role: 'user' | 'model';
   text: string;
@@ -133,6 +135,8 @@ export default async function handler(req: any, res: any) {
     });
   }
 
+  const start = Date.now();
+
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
     const rawMessages: ChatMessageInput[] = Array.isArray(body.messages) ? body.messages : [];
@@ -184,8 +188,18 @@ export default async function handler(req: any, res: any) {
 
     const data = await upstream.json();
     if (!upstream.ok) {
-      // Remove qualquer ocorrência da chave antes de exibir o erro
+      // Remove qualquer ocorrência da chave antes de exibir ou salvar o erro
       const safeError = String(data?.error?.message || `Erro na API Gemini (HTTP ${upstream.status})`).replaceAll(apiKey, '***');
+
+      await logAppEvent({
+        level: 'error',
+        source: 'gemini',
+        eventName: 'CHAT_ERROR',
+        message: safeError,
+        durationMs: Date.now() - start,
+        metadata: { model, httpStatus: upstream.status },
+      });
+
       return res.status(upstream.status).json({ error: safeError });
     }
 
@@ -196,12 +210,39 @@ export default async function handler(req: any, res: any) {
         .trim() || '';
 
     if (!reply) {
+      await logAppEvent({
+        level: 'warn',
+        source: 'gemini',
+        eventName: 'CHAT_EMPTY_REPLY',
+        message: 'Resposta vazia retornada pelo Gemini.',
+        durationMs: Date.now() - start,
+        metadata: { model },
+      });
+
       return res.status(502).json({ error: 'Resposta vazia retornada pelo Gemini.' });
     }
+
+    await logAppEvent({
+      level: 'info',
+      source: 'gemini',
+      eventName: 'CHAT_SUCCESS',
+      message: 'Resposta gerada com sucesso',
+      durationMs: Date.now() - start,
+      metadata: { model, hasDocument: Boolean(context?.documentContext) },
+    });
 
     return res.status(200).json({ reply, model });
   } catch (err: any) {
     const safeCatch = String(err?.message || 'Erro interno no endpoint /api/chat.').replaceAll(apiKey, '***');
+
+    await logAppEvent({
+      level: 'error',
+      source: 'gemini',
+      eventName: 'CHAT_EXCEPTION',
+      message: safeCatch,
+      durationMs: Date.now() - start,
+    });
+
     return res.status(500).json({ error: safeCatch });
   }
 }
