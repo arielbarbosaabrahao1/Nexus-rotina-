@@ -2769,7 +2769,7 @@
     // =========================================================================
     // AUTENTICAÇÃO OAUTH REAL (SEM CONTAS FICTÍCIAS LOCAIS)
     // =========================================================================
-    async function continueWithProvider(provider) {
+     async function continueWithProvider(provider) {
       hideAuthFeedback();
       if (checkLockoutStatus()) return;
 
@@ -2788,45 +2788,8 @@
         btn.style.opacity = '0.7';
       }
 
-      try {
-        // Verifica no backend se o provedor OAuth está configurado e pronto para redirecionar
-        const probe = await fetch(`${endpoint}?mode=check`, {
-          method: 'GET',
-          credentials: 'include',
-          headers: { 'Accept': 'application/json' }
-        });
-
-        if (probe.status === 501 || probe.status === 503) {
-          let errPayload = null;
-          try { errPayload = await probe.json(); } catch {}
-          const missingVars = provider === 'google'
-            ? 'GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET'
-            : 'APPLE_CLIENT_ID, APPLE_TEAM_ID, APPLE_KEY_ID e APPLE_PRIVATE_KEY';
-          showAuthFeedback(
-            errPayload?.error ||
-            `Autenticação real com ${label} pendente de configuração no servidor (${missingVars}). Nenhuma conta simulada foi criada.`
-          );
-          if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
-          return;
-        }
-
-        if (probe.status === 404) {
-          showAuthFeedback(
-            `Rota ${endpoint} não encontrada no servidor. Configure o backend OAuth oficial da ${label} antes de utilizar este login.`
-          );
-          if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
-          return;
-        }
-
-        recordLastAuthMethod(provider);
-        // Redireciona o navegador para o fluxo OAuth 2.0 / OIDC real no backend
-        window.location.assign(endpoint);
-      } catch {
-        showAuthFeedback(
-          `Não foi possível conectar ao servidor de autenticação ${label} (${endpoint}). Verifique se o backend está online.`
-        );
-        if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
-      }
+      recordLastAuthMethod(provider);
+      window.location.assign(endpoint);
     }
 
     async function hydrateAuthenticatedServerSession() {
