@@ -140,8 +140,12 @@ export default async function handler(req: any, res: any) {
   const start = Date.now();
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
-    const rawMessages: ChatMessageInput[] = Array.isArray(body.messages) ? body.messages : [];
+       const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const rawMessages: any[] = Array.isArray(body.messages)
+      ? body.messages
+      : body.message
+        ? [{ role: 'user', text: body.message }]
+        : [];
     const context: RuntimeContextInput = body.context || {};
 
     if (session?.name) {
@@ -154,8 +158,12 @@ export default async function handler(req: any, res: any) {
 
     const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
     for (const m of rawMessages.slice(-16)) {
-      const role = m.role === 'model' ? 'model' : 'user';
-      const text = String(m.text || '').trim().slice(0, 4000);
+      const role = m.role === 'model' || m.role === 'assistant' ? 'model' : 'user';
+      const extractedText =
+        typeof m === 'string'
+          ? m
+          : m.text ?? m.content ?? m.parts?.[0]?.text ?? '';
+      const text = String(extractedText).trim().slice(0, 4000);
       if (!text) continue;
       if (contents.length > 0 && contents[contents.length - 1].role === role) {
         contents[contents.length - 1].parts[0].text += `\n\n${text}`;
