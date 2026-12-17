@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import { sql, logAppEvent } from '../src/lib/db';
+import { createSessionCookie } from '../src/lib/session';
 
 const ALLOWED_ORIGIN = 'https://nexus-rotina-xi.vercel.app';
 
-// Gera hash seguro da senha usando PBKDF2 nativo do Node.js (sem precisar instalar pacotes extras)
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.pbkdf2Sync(password, salt, 100000, 64, 'sha512').toString('hex');
@@ -21,6 +21,7 @@ export default async function handler(req: any, res: any) {
   const origin = req.headers.origin;
   if (origin === ALLOWED_ORIGIN) {
     res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -41,7 +42,6 @@ export default async function handler(req: any, res: any) {
       return res.status(400).json({ error: 'E-mail e senha são obrigatórios.' });
     }
 
-    // CADASTRO DE NOVA CONTA
     if (action === 'register') {
       const name = String(body.name || '').trim().slice(0, 80);
       if (!name) return res.status(400).json({ error: 'Informe como o Nexus deve te chamar.' });
@@ -60,6 +60,9 @@ export default async function handler(req: any, res: any) {
       `;
 
       const user = inserted[0];
+      const { cookieHeader, csrfToken } = createSessionCookie(user);
+      res.setHeader('Set-Cookie', cookieHeader);
+
       await logAppEvent({
         level: 'audit',
         source: 'auth',
@@ -68,10 +71,9 @@ export default async function handler(req: any, res: any) {
         userId: user.id,
       });
 
-      return res.status(201).json({ user });
+      return res.status(201).json({ user, csrfToken });
     }
 
-    // LOGIN EM CONTA EXISTENTE
     if (action === 'login') {
       const found = await sql`
         SELECT id, name, email, password_hash, role, created_at
@@ -91,6 +93,9 @@ export default async function handler(req: any, res: any) {
       }
 
       const { password_hash, ...safeUser } = found[0];
+      const { cookieHeader, csrfToken } = createSessionCookie(safeUser);
+      res.setHeader('Set-Cookie', cookieHeader);
+
       await logAppEvent({
         level: 'audit',
         source: 'auth',
@@ -99,10 +104,9 @@ export default async function handler(req: any, res: any) {
         userId: safeUser.id,
       });
 
-      return res.status(200).json({ user: safeUser });
+      return res.status(200).json({ user: safeUser, csrfToken });
     }
 
-    // EXCLUSÃO DE CONTA (LGPD Art. 18 - apaga tudo em cascata)
     if (action === 'delete') {
       const found = await sql`SELECT id, password_hash FROM users WHERE email = ${email} LIMIT 1`;
       if (found.length === 0 || !verifyPassword(password, found[0].password_hash)) {

@@ -1,4 +1,5 @@
 import { logAppEvent } from '../src/lib/db';
+import { readSessionFromRequest } from '../src/lib/session';
 
 interface ChatMessageInput {
   role: 'user' | 'model';
@@ -19,29 +20,32 @@ interface RuntimeContextInput {
   attachmentNote?: string | null;
 }
 
-// 1. LISTA FECHADA DE MODELOS
 const ALLOWED_MODELS = ['gemini-3.5-flash-lite'];
-
-// 2. DOMÍNIO PERMITIDO (Endereço oficial do seu app)
 const ALLOWED_ORIGIN = 'https://nexus-rotina-xi.vercel.app';
 
 const ipRateMap = new Map<string, { count: number; windowStart: number }>();
 const RATE_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_MINUTE = 15;
 
+// Camada 2 independente de detecção de crise no servidor
+const SERVER_CRISIS_PATTERNS = [
+  /\b(quero|vou|penso em|pensando em)\s+(me\s+)?(matar|suicidar|tirar\s+a\s+minha\s+vida|acabar\s+com\s+tudo|morrer)\b/i,
+  /\b(suic[ií]dio|autoexterm[ií]nio|me\s+cortar|automutila[cç][aã]o|n[aã]o\s+aguento\s+mais\s+viver)\b/i,
+];
+
+function detectServerCrisis(text: string): boolean {
+  const normalized = String(text || '').normalize('NFC');
+  return SERVER_CRISIS_PATTERNS.some((rx) => rx.test(normalized));
+}
+
 function isRateLimited(ip: string): boolean {
   const now = Date.now();
   const entry = ipRateMap.get(ip);
-
   if (!entry || now - entry.windowStart > RATE_WINDOW_MS) {
     ipRateMap.set(ip, { count: 1, windowStart: now });
     return false;
   }
-
-  if (entry.count >= MAX_REQUESTS_PER_MINUTE) {
-    return true;
-  }
-
+  if (entry.count >= MAX_REQUESTS_PER_MINUTE) return true;
   entry.count += 1;
   return false;
 }
@@ -85,19 +89,13 @@ export default async function handler(req: any, res: any) {
   const origin = req.headers.origin;
   if (origin === ALLOWED_ORIGIN) {
     res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-nexus-invite');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-nexus-invite, x-csrf-token');
 
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
-
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Método não permitido. Use POST.' });
-  }
-
-  // Bloqueia requisições vindas de outros domínios no servidor
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Método não permitido. Use POST.' });
   if (origin && origin !== ALLOWED_ORIGIN) {
     return res.status(403).json({ error: 'Origem não autorizada.' });
   }
@@ -135,12 +133,20 @@ export default async function handler(req: any, res: any) {
     });
   }
 
+  // Isolamento estrito pelo cookie de sessão validado (ignora qualquer ID livre do cliente)
+  const session = readSessionFromRequest(req);
+  const authenticatedUserId = session?.userId || null;
+
   const start = Date.now();
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
     const rawMessages: ChatMessageInput[] = Array.isArray(body.messages) ? body.messages : [];
     const context: RuntimeContextInput = body.context || {};
+
+    if (session?.name) {
+      context.userName = session.name;
+    }
 
     const model = typeof body.model === 'string' && ALLOWED_MODELS.includes(body.model)
       ? body.model
@@ -166,6 +172,27 @@ export default async function handler(req: any, res: any) {
       return res.status(400).json({ error: 'Nenhuma mensagem válida enviada.' });
     }
 
+    // Verifica a última mensagem do usuário na Camada 2 de crise do servidor
+    const lastUserText = contents[contents.length - 1]?.parts?.[0]?.text || '';
+    if (detectServerCrisis(lastUserText)) {
+      await logAppEvent({
+        level: 'audit',
+        source: 'safety',
+        eventName: 'SERVER_CRISIS_INTERCEPT',
+        message: 'Protocolo de acolhimento acionado na Camada 2 do servidor.',
+        userId: authenticatedUserId,
+        durationMs: Date.now() - start,
+      });
+
+      const crisisReply =
+        'Sinto muito que você esteja passando por um momento tão difícil. Você não precisa carregar isso sozinho(a) — existem pessoas prontas para te ouvir agora com sigilo e acolhimento:\n\n' +
+        '• **CVV (Centro de Valorização da Vida):** Ligue **188** (24h, gratuito em todo o Brasil) ou acesse **cvv.org.br** para conversar por chat.\n' +
+        '• **Emergência médica imediata:** Ligue **192 (SAMU)** ou procure a UPA / pronto-socorro mais próximo.\n\n' +
+        'Por favor, entre em contato com um desses canais ou com alguém de sua confiança agora.';
+
+      return res.status(200).json({ reply: crisisReply, model: 'safety-layer-2', crisisTriggered: true });
+    }
+
     const host = 'https://generativelanguage.' + 'googleapis.com';
     const baseUrl = host + '/v1beta/models/';
     const endpoint = baseUrl + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
@@ -188,7 +215,6 @@ export default async function handler(req: any, res: any) {
 
     const data = await upstream.json();
     if (!upstream.ok) {
-      // Remove qualquer ocorrência da chave antes de exibir ou salvar o erro
       const safeError = String(data?.error?.message || `Erro na API Gemini (HTTP ${upstream.status})`).replaceAll(apiKey, '***');
 
       await logAppEvent({
@@ -196,6 +222,7 @@ export default async function handler(req: any, res: any) {
         source: 'gemini',
         eventName: 'CHAT_ERROR',
         message: safeError,
+        userId: authenticatedUserId,
         durationMs: Date.now() - start,
         metadata: { model, httpStatus: upstream.status },
       });
@@ -215,6 +242,7 @@ export default async function handler(req: any, res: any) {
         source: 'gemini',
         eventName: 'CHAT_EMPTY_REPLY',
         message: 'Resposta vazia retornada pelo Gemini.',
+        userId: authenticatedUserId,
         durationMs: Date.now() - start,
         metadata: { model },
       });
@@ -227,6 +255,7 @@ export default async function handler(req: any, res: any) {
       source: 'gemini',
       eventName: 'CHAT_SUCCESS',
       message: 'Resposta gerada com sucesso',
+      userId: authenticatedUserId,
       durationMs: Date.now() - start,
       metadata: { model, hasDocument: Boolean(context?.documentContext) },
     });
@@ -240,6 +269,7 @@ export default async function handler(req: any, res: any) {
       source: 'gemini',
       eventName: 'CHAT_EXCEPTION',
       message: safeCatch,
+      userId: authenticatedUserId,
       durationMs: Date.now() - start,
     });
 
