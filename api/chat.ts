@@ -203,27 +203,36 @@ export default async function handler(req: any, res: any) {
 
     const host = 'https://generativelanguage.' + 'googleapis.com';
     const baseUrl = host + '/v1beta/models/';
-    const endpoint = baseUrl + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
+        const modelsToTry = [model, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+    let upstream: any = null;
+    let data: any = null;
+    let usedModel = model;
 
-    const upstream = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: buildSystemInstruction(context) }],
-        },
-        contents,
-        generationConfig: {
-          temperature: 0.7,
-          topP: 0.95,
-          maxOutputTokens: 2048,
-        },
-      }),
-    });
+    for (const candidateModel of modelsToTry) {
+      usedModel = candidateModel;
+      const endpoint = baseUrl + encodeURIComponent(candidateModel) + ':generateContent?key=' + encodeURIComponent(apiKey);
+      upstream = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: buildSystemInstruction(context) }],
+          },
+          contents,
+          generationConfig: {
+            temperature: 0.7,
+            topP: 0.95,
+            maxOutputTokens: 2048,
+          },
+        }),
+      });
+      data = await upstream.json();
+      if (upstream.ok) break;
+      if (upstream.status !== 503 && upstream.status !== 429) break;
+    }
 
-    const data = await upstream.json();
-    if (!upstream.ok) {
-      const safeError = String(data?.error?.message || `Erro na API Gemini (HTTP ${upstream.status})`).replaceAll(apiKey, '***');
+    if (!upstream || !upstream.ok) {
+      const safeError = String(data?.error?.message || `Erro na API Gemini (HTTP ${upstream?.status})`).replaceAll(apiKey, '***');
 
       await logAppEvent({
         level: 'error',
@@ -232,10 +241,10 @@ export default async function handler(req: any, res: any) {
         message: safeError,
         userId: authenticatedUserId,
         durationMs: Date.now() - start,
-        metadata: { model, httpStatus: upstream.status },
+        metadata: { model: usedModel, httpStatus: upstream?.status },
       });
 
-      return res.status(upstream.status).json({ error: safeError });
+      return res.status(upstream?.status || 502).json({ error: safeError });
     }
 
     const reply =
