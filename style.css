@@ -782,3 +782,39 @@
   border-color: #2A2F3A !important;
   color: #F8FAFC !important;
 }
+
+/* Layout Blindado da Aba Faturas do Cartão */
+#view-faturas {
+  display: flex;
+  flex-direction: column !important;
+  gap: 1.25rem;
+}
+
+#view-faturas.hidden {
+  display: none !important;
+}
+
+#view-faturas > .grid {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  gap: 1.25rem !important;
+  width: 100%;
+}
+
+@media (min-width: 1024px) {
+  #view-faturas > .grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+  }
+  #view-faturas > .grid > div:first-child {
+    grid-column: span 7 / span 7 !important;
+  }
+  #view-faturas > .grid > div:last-child {
+    grid-column: span 5 / span 5 !important;
+  }
+}
+
+#fin-category-cards {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 0.875rem !important;
+}

@@ -2207,8 +2207,8 @@ if (window.pdfjsLib) {
       if (!user) {
         goToLanding();
         return;
-      financeData = loadFinanceData();
       }
+      financeData = loadFinanceData();
       
       document.getElementById('landing-screen').classList.add('hidden');
       document.getElementById('auth-screen').classList.add('hidden');
