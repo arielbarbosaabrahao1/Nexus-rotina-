@@ -4,9 +4,10 @@ const COOKIE_NAME = 'nexus_session';
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 7; // 7 dias
 
 export interface SessionPayload {
-  userId: string;
+  id: string;
   email: string;
   name: string;
+  provider?: string; 
   csrfToken: string;
   exp: number;
 }
@@ -23,17 +24,23 @@ function signData(encoded: string): string {
   return crypto.createHmac('sha256', getSecret()).update(encoded).digest('base64url');
 }
 
-export function createSessionCookie(user: { id: string; email: string; name: string }): {
-  cookieHeader: string;
-  csrfToken: string;
-} {
-  const csrfToken = crypto.randomBytes(24).toString('hex');
+export function createSessionCookie(user: {
+  id: string;
+  email: string;
+  name: string;
+  provider?: string;
+  csrfToken?: string;
+}) { 
+
+    const csrfToken = user.csrfToken || crypto.randomBytes(24).toString('hex');
+
   const payload: SessionPayload = {
-    userId: user.id,
+    id: user.id,
     email: user.email,
     name: user.name,
+    provider: user.provider || 'email',
     csrfToken,
-    exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SEC,
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000
   };
 
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');

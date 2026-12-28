@@ -20,12 +20,13 @@ export default async function handler(req: any, res: any) {
   }
 
   return res.status(200).json({
-    authenticated: true,
-    csrfToken: session.csrfToken,
-    user: {
-      id: session.userId,
-      email: session.email,
-      name: session.name,
-    },
-  });
+  authenticated: true,
+  csrfToken: session.csrfToken,
+  user: {
+    id: session.id,
+    name: session.name,
+    email: session.email,
+    provider: session.provider || 'email' // <-- adicione esta linha
+  }
+});
 }

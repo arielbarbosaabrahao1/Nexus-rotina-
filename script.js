@@ -1,0 +1,5924 @@
+if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    // =========================================================================
+    // 1. CONSTANTES DE STORAGE, MIGRAÇÃO V3 -> V4, OAUTH REAL E SEGURANÇA
+    // =========================================================================
+    const STORAGE_KEY_USERS_V3 = 'nexus_users_db_v3';
+    const STORAGE_KEY_USERS = 'nexus_users_db_v4';
+    const STORAGE_KEY_MIGRATION_V3_V4 = 'nexus_v3_to_v4_migration_status';
+    const STORAGE_KEY_SESSION = 'nexus_active_session_v4';
+    const STORAGE_KEY_PREFS = 'nexus_prefs_v4';
+    const STORAGE_KEY_ATTEMPTS = 'nexus_login_attempts_v4';
+    const STORAGE_KEY_FEEDBACKS = 'nexus_feedbacks_v4';
+    const STORAGE_KEY_LAST_AUTH_METHOD = 'nexus_last_auth_method_v1';
+    const STORAGE_KEY_GEMINI_BACKEND = 'nexus_gemini_backend_cfg_v1';
+    const STORAGE_KEY_FIN = 'nexus_finance_data_v1';
+    const PBKDF2_ITERATIONS = 600000;
+    const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+    const FEEDBACK_CONTACT_EMAIL = 'contato@nexus-rotina.app';
+    const FEEDBACK_API_ENDPOINT = '/api/feedback';
+
+    const OAUTH_ENDPOINTS = {
+      google: '/api/auth/google/login',
+      apple: '/api/auth/apple/login',
+      session: '/api/auth/session',
+      logout: '/api/auth/logout'
+    };
+
+    const ALLOWED_AGENT_TOOLS = new Set([
+      'create_task',
+      'update_task',
+      'complete_task',
+      'delete_task',
+      'update_daily_routine',
+      'register_habit'
+    ]);
+
+    const DEFAULT_BACKEND_CONFIG = {
+      chatEndpoint: '/api/chat',
+      inviteCode: '',
+      model: 'gemini-2.5-flash'
+    };
+
+    const WEEKDAY_NAMES = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
+    const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const ICS_DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+    const DEFAULT_PREFS = {
+      palette: 'padrao',
+      highContrast: false,
+      dyslexiaFont: false,
+      readingRuler: false,
+      readingMask: false,
+      fontScale: 1,
+      calmMode: false,
+      ttsEnabled: false,
+      vlibrasEnabled: false,
+      cookieConsent: null
+    };
+
+    let prefs = loadPrefs();
+    let backendConfig = loadBackendConfig();
+    let activeDateStr = getLocalDateISO();
+    let activeConversationId = null;
+    let activeProjectId = null;
+    let pendingAttachment = null;
+    let lastAnalyzedDoc = null;
+    let isSidebarCollapsed = false;
+    let isHardDayModeActive = false;
+    let hardDayDismissedForDate = null;
+    let selectedFeedbackRating = 5;
+    let reminderMonitorInterval = null;
+    let lastNotifiedMinuteKey = '';
+    let pendingBackupPayload = null;
+    let lastFocusedElementBeforeModal = null;
+    let activeChatAbortController = null;
+    let activeStreamTimer = null;
+    let activeStreamFinalizeFn = null;
+    let serverAuthenticatedUser = null;
+
+    // =========================================================================
+    // MIGRAÇÃO AUTOMÁTICA E SEGURA DE DADOS DA V3 PARA A V4
+    // =========================================================================
+        function migrateLocalStorageV3ToV4() {
+      try {
+        const existingV4Raw = localStorage.getItem(STORAGE_KEY_USERS);
+        if (existingV4Raw) {
+          const parsedV4 = JSON.parse(existingV4Raw);
+          if (parsedV4 && typeof parsedV4 === 'object' && Object.keys(parsedV4).length > 0) {
+            localStorage.setItem(STORAGE_KEY_MIGRATION_V3_V4, 'already_present_v4');
+            return { status: 'skipped_v4_exists' };
+          }
+        }
+
+        const sourceKey = localStorage.getItem('nexus_enterprise_users_v3')
+          ? 'nexus_enterprise_users_v3'
+          : (localStorage.getItem(STORAGE_KEY_USERS_V3) ? STORAGE_KEY_USERS_V3 : null);
+
+        const v3Raw = sourceKey ? localStorage.getItem(sourceKey) : null;
+        if (!v3Raw) {
+          localStorage.setItem(STORAGE_KEY_MIGRATION_V3_V4, 'no_v3_data');
+          return { status: 'no_v3_source' };
+        }
+
+        const parsedV3 = JSON.parse(v3Raw);
+        if (!parsedV3 || typeof parsedV3 !== 'object' || Array.isArray(parsedV3)) {
+          localStorage.setItem(STORAGE_KEY_MIGRATION_V3_V4, 'corrupted_v3');
+          return { status: 'corrupted_v3' };
+        }
+
+        localStorage.setItem(`${STORAGE_KEY_USERS_V3}_backup_pre_v4_1`, v3Raw);
+
+        const converted = {};
+        for (const [key, rawUser] of Object.entries(parsedV3)) {
+          if (!rawUser || typeof rawUser !== 'object') continue;
+          const normalizedEmail = String(rawUser.email || key).trim().toLowerCase();
+          if (!normalizedEmail || normalizedEmail.endsWith('@nexus.local')) continue;
+
+          const routines = Array.isArray(rawUser.routines)
+            ? rawUser.routines
+                .filter(r => r && typeof r.title === 'string' && r.title.trim())
+                .map((r, i) => ({
+                  id: String(r.id || `rot_mig_${Date.now()}_${i}`),
+                  title: r.title.trim().slice(0, 120),
+                  time: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(r.time || '')) ? r.time : '08:00',
+                  endTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(r.endTime || '')) ? r.endTime : '',
+                  daysOfWeek: Array.isArray(r.daysOfWeek) && r.daysOfWeek.length
+                    ? r.daysOfWeek.filter(d => Number.isInteger(d) && d >= 0 && d <= 6)
+                    : [0, 1, 2, 3, 4, 5, 6]
+                }))
+            : [];
+
+          converted[normalizedEmail] = {
+            name: String(rawUser.name || 'Usuário').trim().slice(0, 80),
+            email: normalizedEmail,
+            passwordSalt: rawUser.passwordSalt || null,
+            pbkdf2Iterations: rawUser.pbkdf2Iterations || null,
+            passwordHash: rawUser.passwordHash || null,
+            createdAt: rawUser.createdAt || new Date().toISOString(),
+            lgpdConsentAt: rawUser.lgpdConsentAt || new Date().toISOString(),
+            tutorialSeen: Boolean(rawUser.tutorialSeen),
+            routines,
+            logs: rawUser.logs && typeof rawUser.logs === 'object' ? rawUser.logs : {},
+            projects: Array.isArray(rawUser.projects) ? rawUser.projects : [],
+            conversations: Array.isArray(rawUser.conversations) ? rawUser.conversations : [],
+            agentActionLogs: Array.isArray(rawUser.agentActionLogs) ? rawUser.agentActionLogs : [],
+            workoutPlan: rawUser.workoutPlan || null,
+            workoutLogs: Array.isArray(rawUser.workoutLogs) ? rawUser.workoutLogs : [],
+            measurementsHistory: Array.isArray(rawUser.measurementsHistory) ? rawUser.measurementsHistory : [],
+            dietData: rawUser.dietData || null,
+            migratedFromVersion: 'v3'
+          };
+        }
+
+        localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(converted));
+        const verification = JSON.parse(localStorage.getItem(STORAGE_KEY_USERS) || 'null');
+        if (!verification || typeof verification !== 'object') {
+          throw new Error('Falha na verificação pós-migração');
+        }
+
+        localStorage.setItem(STORAGE_KEY_MIGRATION_V3_V4, 'completed_v4_1');
+        return { status: 'migrated', count: Object.keys(converted).length };
+      } catch (err) {
+        try { localStorage.setItem(STORAGE_KEY_MIGRATION_V3_V4, 'failed'); } catch {}
+        return { status: 'error', error: err?.message || 'Erro desconhecido na migração' };
+      }
+    }
+
+    function loadBackendConfig() {
+      try {
+        return { ...DEFAULT_BACKEND_CONFIG, ...JSON.parse(localStorage.getItem(STORAGE_KEY_GEMINI_BACKEND) || '{}') };
+      } catch {
+        return { ...DEFAULT_BACKEND_CONFIG };
+      }
+    }
+
+    function saveBackendConfig(cfg) {
+      backendConfig = { ...DEFAULT_BACKEND_CONFIG, ...cfg };
+      localStorage.setItem(STORAGE_KEY_GEMINI_BACKEND, JSON.stringify(backendConfig));
+      updateEngineStatusIndicator();
+    }
+
+    function updateEngineStatusIndicator() {
+      const badgeText = document.getElementById('nexus-engine-badge-text');
+      const dot = document.getElementById('gemini-status-dot');
+      if (!badgeText || !dot) return;
+      const hasInvite = Boolean(backendConfig.inviteCode && backendConfig.inviteCode.trim());
+      badgeText.textContent = hasInvite ? 'Gemini Agent 🔒' : 'Gemini Agent';
+      dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+    }
+
+    function getLocalDateISO(dateObj = new Date()) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function parseLocalDate(isoStr) {
+      const [y, m, d] = isoStr.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function getWeekdayIndex(isoStr) {
+      return parseLocalDate(isoStr).getDay();
+    }
+
+    function getWeekdayName(isoStr) {
+      return WEEKDAY_NAMES[getWeekdayIndex(isoStr)];
+    }
+
+    function formatDisplayDate(isoStr) {
+      const [y, m, d] = isoStr.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function normalizeText(str) {
+      return (str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str ?? '';
+      return div.innerHTML;
+    }
+
+    function formatAssistantMarkdown(rawText) {
+      const parts = String(rawText || '').split(/(```[\s\S]*?```)/g);
+      return parts.map(part => {
+        if (part.startsWith('```') && part.endsWith('```')) {
+          const inner = part.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, '');
+          return `<pre class="my-2 p-3 rounded-xl bg-black/85 text-emerald-200 font-mono text-xs overflow-x-auto whitespace-pre"><code>${escapeHtml(inner.trim())}</code></pre>`;
+        }
+        let safe = escapeHtml(part);
+        safe = safe.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        safe = safe.replace(/`([^`\n]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-black/10 font-mono text-xs">$1</code>');
+        safe = safe.replace(/\n/g, '<br>');
+        return safe;
+      }).join('');
+    }
+
+    // =========================================================================
+    // MOTOR DE TOASTS EMPILHÁVEIS COM EFEITO ARREMESSO
+    // =========================================================================
+    function showToast(msg, undoCallback = null, type = 'info') {
+      const stack = document.getElementById('toast-stack-container');
+      if (!stack) return;
+
+      const durationMs = typeof undoCallback === 'function' ? 6500 : 3800;
+      const toastEl = document.createElement('div');
+      toastEl.setAttribute('role', 'status');
+      toastEl.className = 'pointer-events-auto relative overflow-hidden rounded-2xl px-4 py-3 shadow-2xl text-xs font-semibold text-white bg-zinc-900/95 border border-zinc-700/90 backdrop-blur-md flex items-center justify-between gap-3 select-none touch-pan-y ux-arc-enter';
+      toastEl.style.setProperty('--toast-duration', `${durationMs}ms`);
+
+      const accentColors = {
+        info: 'bg-violet-500',
+        success: 'bg-emerald-500',
+        warning: 'bg-amber-500',
+        error: 'bg-red-500'
+      };
+      const barColor = accentColors[type] || accentColors.info;
+
+      const leftWrap = document.createElement('div');
+      leftWrap.className = 'flex items-center gap-2.5 min-w-0';
+      const dot = document.createElement('span');
+      dot.className = `w-2 h-2 rounded-full shrink-0 ${barColor}`;
+      const textSpan = document.createElement('span');
+      textSpan.className = 'leading-snug';
+      textSpan.textContent = msg;
+      leftWrap.appendChild(dot);
+      leftWrap.appendChild(textSpan);
+      toastEl.appendChild(leftWrap);
+
+      const actionsWrap = document.createElement('div');
+      actionsWrap.className = 'flex items-center gap-1.5 shrink-0';
+
+      if (typeof undoCallback === 'function') {
+        const undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.className = 'px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold';
+        undoBtn.textContent = 'Desfazer';
+        undoBtn.onclick = () => {
+          dismissToastWithFling(toastEl, 120);
+          undoCallback();
+        };
+        actionsWrap.appendChild(undoBtn);
+      }
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('aria-label', 'Fechar notificação');
+      closeBtn.className = 'px-1.5 py-1 rounded-lg opacity-70 hover:opacity-100';
+      closeBtn.textContent = '✕';
+      closeBtn.onclick = () => dismissToastWithFling(toastEl, 140);
+      actionsWrap.appendChild(closeBtn);
+      toastEl.appendChild(actionsWrap);
+
+      const progressLine = document.createElement('div');
+      progressLine.className = `absolute bottom-0 left-0 h-0.5 ${barColor} ux-toast-progress`;
+      toastEl.appendChild(progressLine);
+
+      let startX = 0;
+      let currentDx = 0;
+      let lastX = 0;
+      let lastTime = 0;
+      let velocityX = 0;
+      let dragging = false;
+
+      toastEl.addEventListener('pointerdown', (ev) => {
+        if (ev.target.closest('button')) return;
+        dragging = true;
+        startX = ev.clientX;
+        lastX = ev.clientX;
+        lastTime = performance.now();
+        toastEl.style.transition = 'none';
+        toastEl.setPointerCapture(ev.pointerId);
+      });
+
+      toastEl.addEventListener('pointermove', (ev) => {
+        if (!dragging) return;
+        const now = performance.now();
+        const dt = Math.max(1, now - lastTime);
+        velocityX = (ev.clientX - lastX) / dt;
+        lastX = ev.clientX;
+        lastTime = now;
+        currentDx = ev.clientX - startX;
+        const opacity = Math.max(0.25, 1 - Math.abs(currentDx) / 220);
+        const rotateDeg = currentDx * 0.04;
+        toastEl.style.transform = `translate3d(${currentDx}px, 0, 0) rotate(${rotateDeg}deg)`;
+        toastEl.style.opacity = String(opacity);
+      });
+
+      const endFling = () => {
+        if (!dragging) return;
+        dragging = false;
+        if (Math.abs(currentDx) > 75 || Math.abs(velocityX) > 0.45) {
+          const dir = (currentDx || velocityX) >= 0 ? 1 : -1;
+          dismissToastWithFling(toastEl, dir * 340, Math.abs(velocityX));
+        } else {
+          toastEl.style.transition = 'transform 260ms var(--ease-spring-overshoot), opacity 200ms ease';
+          toastEl.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+          toastEl.style.opacity = '1';
+        }
+        currentDx = 0;
+        velocityX = 0;
+      };
+
+      toastEl.addEventListener('pointerup', endFling);
+      toastEl.addEventListener('pointercancel', endFling);
+
+      stack.appendChild(toastEl);
+      while (stack.children.length > 4) {
+        stack.firstElementChild.remove();
+      }
+
+      const autoTimer = setTimeout(() => {
+        dismissToastWithFling(toastEl, 240);
+      }, durationMs);
+      toastEl.dataset.timerId = String(autoTimer);
+    }
+
+    function dismissToastWithFling(el, targetX = 240, speed = 0.5) {
+      if (!el || el.dataset.dismissed === 'true') return;
+      el.dataset.dismissed = 'true';
+      clearTimeout(Number(el.dataset.timerId || 0));
+      const dur = prefs.calmMode ? 0 : Math.max(140, Math.min(280, Math.round(240 / Math.max(0.5, speed))));
+      el.style.transition = `transform ${dur}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${dur}ms ease`;
+      el.style.transform = `translate3d(${targetX}px, -6px, 0) rotate(${targetX > 0 ? 6 : -6}deg)`;
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), dur + 20);
+    }
+
+    function initGlobalTooltips() {
+      const tip = document.getElementById('ux-global-tooltip');
+      if (!tip) return;
+      let activeTarget = null;
+      let showDelayTimer = null;
+
+      const positionTooltip = (target) => {
+        const text = target.getAttribute('data-tooltip');
+        if (!text) return;
+        tip.textContent = text;
+        tip.classList.add('is-visible');
+        tip.setAttribute('aria-hidden', 'false');
+
+        const rect = target.getBoundingClientRect();
+        const tipRect = tip.getBoundingClientRect();
+        const margin = 8;
+
+        let left = rect.left + rect.width / 2 - tipRect.width / 2;
+        left = Math.max(margin, Math.min(window.innerWidth - tipRect.width - margin, left));
+
+        let top = rect.top - tipRect.height - 8;
+        if (top < margin) {
+          top = rect.bottom + 8;
+        }
+        tip.style.left = `${Math.round(left)}px`;
+        tip.style.top = `${Math.round(top)}px`;
+      };
+
+      const hideTooltip = () => {
+        clearTimeout(showDelayTimer);
+        activeTarget = null;
+        tip.classList.remove('is-visible');
+        tip.setAttribute('aria-hidden', 'true');
+      };
+
+      document.addEventListener('pointerover', (e) => {
+        const target = e.target.closest('[data-tooltip]');
+        if (!target || target === activeTarget) return;
+        activeTarget = target;
+        clearTimeout(showDelayTimer);
+        showDelayTimer = setTimeout(() => positionTooltip(target), 260);
+      });
+
+      document.addEventListener('pointerout', (e) => {
+        if (activeTarget && !e.relatedTarget?.closest?.('[data-tooltip]')) {
+          hideTooltip();
+        }
+      });
+
+      document.addEventListener('focusin', (e) => {
+        const target = e.target.closest('[data-tooltip]');
+        if (target) {
+          activeTarget = target;
+          positionTooltip(target);
+        }
+      });
+
+      document.addEventListener('focusout', hideTooltip);
+      document.addEventListener('pointerdown', hideTooltip);
+      window.addEventListener('scroll', hideTooltip, { passive: true });
+    }
+
+    function pulseChangeAwareness(elementOrId) {
+      const el = typeof elementOrId === 'string' ? document.getElementById(elementOrId) : elementOrId;
+      if (!el || prefs.calmMode) return;
+      el.classList.remove('ux-change-highlight', 'ux-squash-pop');
+      void el.offsetWidth;
+      el.classList.add('ux-change-highlight', 'ux-squash-pop');
+    }
+
+    function animateSharedElementFlip(fromEl, toEl) {
+      if (!fromEl || !toEl || prefs.calmMode) return;
+      try {
+        const first = fromEl.getBoundingClientRect();
+        const last = toEl.getBoundingClientRect();
+        if (!first.width || !last.width) return;
+
+        const dx = first.left - last.left;
+        const dy = first.top - last.top;
+        const sw = first.width / last.width;
+        const sh = first.height / last.height;
+
+        toEl.animate([
+          { transformOrigin: 'top left', transform: `translate(${dx}px, ${dy}px) scale(${sw}, ${sh})`, opacity: 0.7 },
+          { transformOrigin: 'top left', transform: 'translate(0, 0) scale(1, 1)', opacity: 1 }
+        ], {
+          duration: 340,
+          easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
+        });
+      } catch (_) {}
+    }
+
+    function bytesToHex(uint8Arr) {
+      return Array.from(uint8Arr).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function hexToBytes(hexStr) {
+      const bytes = new Uint8Array(hexStr.length / 2);
+      for (let i = 0; i < hexStr.length; i += 2) {
+        bytes[i / 2] = parseInt(hexStr.slice(i, i + 2), 16);
+      }
+      return bytes;
+    }
+
+    function generateRandomSaltHex(byteLen = 16) {
+      const arr = new Uint8Array(byteLen);
+      crypto.getRandomValues(arr);
+      return bytesToHex(arr);
+    }
+
+    async function derivePbkdf2Hex(password, saltHex, iterations = PBKDF2_ITERATIONS) {
+      const enc = new TextEncoder();
+      const keyMaterial = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(password),
+        { name: 'PBKDF2' },
+        false,
+        ['deriveBits']
+      );
+      const derivedBits = await crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          salt: hexToBytes(saltHex),
+          iterations,
+          hash: 'SHA-256'
+        },
+        keyMaterial,
+        256
+      );
+      return bytesToHex(new Uint8Array(derivedBits));
+    }
+
+    async function hashSha256Legacy(text) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+      return bytesToHex(new Uint8Array(buf));
+    }
+
+    async function verifyUserPassword(user, plainPassword) {
+      if (user.passwordSalt && user.passwordHash) {
+        const usedIterations = user.pbkdf2Iterations || 100000;
+        const candidate = await derivePbkdf2Hex(plainPassword, user.passwordSalt, usedIterations);
+        if (candidate === user.passwordHash) {
+          if (usedIterations < PBKDF2_ITERATIONS) {
+            const upgradedSalt = generateRandomSaltHex(16);
+            user.passwordSalt = upgradedSalt;
+            user.pbkdf2Iterations = PBKDF2_ITERATIONS;
+            user.passwordHash = await derivePbkdf2Hex(plainPassword, upgradedSalt, PBKDF2_ITERATIONS);
+            const db = getUsersDB();
+            db[user.email] = user;
+            saveUsersDB(db);
+          }
+          return true;
+        }
+        return false;
+      }
+      if (user.passwordHash) {
+        const legacyHash = await hashSha256Legacy(plainPassword);
+        if (legacyHash === user.passwordHash) {
+          const newSalt = generateRandomSaltHex(16);
+          const newHash = await derivePbkdf2Hex(plainPassword, newSalt, PBKDF2_ITERATIONS);
+          user.passwordSalt = newSalt;
+          user.pbkdf2Iterations = PBKDF2_ITERATIONS;
+          user.passwordHash = newHash;
+          const db = getUsersDB();
+          db[user.email] = user;
+          saveUsersDB(db);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    async function setupStaticPwaAssets() {
+      const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      if (!isHttpOrigin) return;
+
+      if ('serviceWorker' in navigator) {
+        try {
+          const swRes = await fetch('./sw.js', { method: 'HEAD' });
+          if (swRes.ok) {
+            await navigator.serviceWorker.register('./sw.js');
+          }
+        } catch (_) {}
+      }
+    }
+
+    // =========================================================================
+    // 2. MOTOR DE INÉRCIA SUAVE & PARALLAX
+    // =========================================================================
+    const smoothScrollState = {
+      currentY: 0,
+      targetY: 0,
+      ease: 0.085,
+      rafId: null,
+      isAnimating: false
+    };
+
+    function isInertiaScrollAllowed() {
+      const landingVisible = !document.getElementById('landing-screen')?.classList.contains('hidden');
+      const hasOpenModal = Boolean(getActiveOpenDialog());
+      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const isTouchPrimary = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+      return landingVisible && !hasOpenModal && !prefs.calmMode && !reducedMotion && !isTouchPrimary;
+    }
+
+    function runInertiaScrollLoop() {
+      if (!isInertiaScrollAllowed()) {
+        smoothScrollState.isAnimating = false;
+        smoothScrollState.rafId = null;
+        return;
+      }
+
+      const diff = smoothScrollState.targetY - smoothScrollState.currentY;
+      if (Math.abs(diff) > 0.35) {
+        smoothScrollState.currentY += diff * smoothScrollState.ease;
+        window.scrollTo(0, smoothScrollState.currentY);
+        updateParallaxAndReveal(smoothScrollState.currentY);
+        smoothScrollState.rafId = requestAnimationFrame(runInertiaScrollLoop);
+      } else {
+        smoothScrollState.currentY = smoothScrollState.targetY;
+        window.scrollTo(0, smoothScrollState.currentY);
+        updateParallaxAndReveal(smoothScrollState.currentY);
+        smoothScrollState.isAnimating = false;
+        smoothScrollState.rafId = null;
+      }
+    }
+
+    function initInertiaSmoothScroll() {
+      window.addEventListener('wheel', (e) => {
+        if (!isInertiaScrollAllowed()) return;
+        e.preventDefault();
+
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        if (!smoothScrollState.isAnimating) {
+          smoothScrollState.currentY = window.scrollY || window.pageYOffset || 0;
+          smoothScrollState.targetY = smoothScrollState.currentY;
+        }
+
+        let delta = e.deltaY;
+        if (e.deltaMode === 1) delta *= 36;
+        else if (e.deltaMode === 2) delta *= window.innerHeight;
+
+        smoothScrollState.targetY = Math.max(0, Math.min(maxScroll, smoothScrollState.targetY + delta));
+
+        if (!smoothScrollState.isAnimating) {
+          smoothScrollState.isAnimating = true;
+          smoothScrollState.rafId = requestAnimationFrame(runInertiaScrollLoop);
+        }
+      }, { passive: false });
+
+      window.addEventListener('scroll', () => {
+        const actualY = window.scrollY || window.pageYOffset || 0;
+        updateBackToTopVisibility(actualY);
+        if (!smoothScrollState.isAnimating) {
+          smoothScrollState.currentY = actualY;
+          smoothScrollState.targetY = actualY;
+          updateParallaxAndReveal(actualY);
+        }
+      }, { passive: true });
+    }
+
+    function updateBackToTopVisibility(scrollY) {
+      const btn = document.getElementById('back-to-top-btn');
+      if (!btn) return;
+      const shouldShow = scrollY > 280;
+      btn.classList.toggle('hidden', !shouldShow);
+    }
+
+    function scrollToPageTop() {
+      if (isInertiaScrollAllowed()) {
+        if (!smoothScrollState.isAnimating) {
+          smoothScrollState.currentY = window.scrollY || window.pageYOffset || 0;
+        }
+        smoothScrollState.targetY = 0;
+        if (!smoothScrollState.isAnimating) {
+          smoothScrollState.isAnimating = true;
+          smoothScrollState.rafId = requestAnimationFrame(runInertiaScrollLoop);
+        }
+      } else {
+        window.scrollTo({ top: 0, behavior: prefs.calmMode ? 'auto' : 'smooth' });
+      }
+      const appView = document.querySelector('#app-screen > div > div:not(.hidden)');
+      if (appView && typeof appView.scrollTo === 'function') {
+        appView.scrollTo({ top: 0, behavior: prefs.calmMode ? 'auto' : 'smooth' });
+      }
+    }
+
+    function toggleLandingDropdown(e) {
+      e.stopPropagation();
+      const menu = document.getElementById('landing-dropdown-menu');
+      const btn = document.getElementById('landing-dropdown-btn');
+      const chev = document.getElementById('landing-dropdown-chevron');
+      if (!menu) return;
+      const willOpen = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !willOpen);
+      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+      if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+    }
+
+    function closeLandingDropdown() {
+      const menu = document.getElementById('landing-dropdown-menu');
+      const btn = document.getElementById('landing-dropdown-btn');
+      const chev = document.getElementById('landing-dropdown-chevron');
+      if (menu) menu.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      if (chev) chev.style.transform = 'rotate(0deg)';
+    }
+
+    function smoothAnchorScroll(e, targetId) {
+      const targetEl = document.getElementById(targetId);
+      if (!targetEl) return;
+      e.preventDefault();
+
+      const headerOffset = 68;
+      const rectTop = targetEl.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0);
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const destY = Math.max(0, Math.min(maxScroll, rectTop - headerOffset));
+
+      if (isInertiaScrollAllowed()) {
+        if (!smoothScrollState.isAnimating) {
+          smoothScrollState.currentY = window.scrollY || window.pageYOffset || 0;
+        }
+        smoothScrollState.targetY = destY;
+        if (!smoothScrollState.isAnimating) {
+          smoothScrollState.isAnimating = true;
+          smoothScrollState.rafId = requestAnimationFrame(runInertiaScrollLoop);
+        }
+      } else {
+        window.scrollTo({ top: destY, behavior: prefs.calmMode ? 'auto' : 'smooth' });
+      }
+    }
+
+    function updateParallaxAndReveal(y) {
+      if (!prefs.calmMode) {
+        const orb1 = document.getElementById('parallax-orb-1');
+        const orb2 = document.getElementById('parallax-orb-2');
+        if (orb1) orb1.style.transform = `translate3d(0, ${y * 0.16}px, 0)`;
+        if (orb2) orb2.style.transform = `translate3d(0, ${y * 0.12}px, 0)`;
+      }
+      triggerScrollRevealCheck();
+    }
+
+    function goToLanding() {
+      closeTutorial(false);
+      document.getElementById('landing-screen').classList.remove('hidden');
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('app-screen').classList.add('hidden');
+      smoothScrollState.currentY = window.scrollY || 0;
+      smoothScrollState.targetY = smoothScrollState.currentY;
+      renderLandingFaq();
+      startShowcaseAutoplay();
+      triggerScrollRevealCheck();
+    }
+
+      function goToAuth(tab = 'login') {
+      stopShowcaseAutoplay();
+      closeTutorial(false);
+      document.getElementById('landing-screen').classList.add('hidden');
+      document.getElementById('auth-screen').classList.remove('hidden');
+      document.getElementById('app-screen').classList.add('hidden');
+      switchAuthTab(tab);
+    }
+
+    function updateLastUsedAuthBadge() {
+      const lastMethod = localStorage.getItem(STORAGE_KEY_LAST_AUTH_METHOD);
+      ['apple', 'google', 'email'].forEach(method => {
+        const badge = document.getElementById(`badge-last-${method}`);
+        if (badge) {
+          badge.classList.toggle('hidden', lastMethod !== method);
+        }
+      });
+    }
+
+    function recordLastAuthMethod(method) {
+      localStorage.setItem(STORAGE_KEY_LAST_AUTH_METHOD, method);
+      updateLastUsedAuthBadge();
+    }
+
+    function backToAuthMethods() {
+      hideAuthFeedback();
+      document.getElementById('auth-methods-view')?.classList.remove('hidden');
+      document.getElementById('auth-email-step')?.classList.add('hidden');
+      updateLastUsedAuthBadge();
+    }
+
+    function openEmailAuthStep(mode = 'login') {
+      hideAuthFeedback();
+      document.getElementById('auth-methods-view')?.classList.add('hidden');
+      document.getElementById('auth-email-step')?.classList.remove('hidden');
+      switchAuthTab(mode);
+    }
+
+    function toggleEmailAuthMode() {
+      const loginHidden = document.getElementById('login-form').classList.contains('hidden');
+      switchAuthTab(loginHidden ? 'login' : 'register');
+    }
+
+    // =========================================================================
+    // AUTENTICAÇÃO OAUTH REAL
+    // =========================================================================
+    async function continueWithProvider(provider) {
+      hideAuthFeedback();
+      if (checkLockoutStatus()) return;
+
+      const label = provider === 'apple' ? 'Apple' : 'Google';
+      const endpoint = OAUTH_ENDPOINTS[provider];
+      const btnId = provider === 'apple' ? 'btn-oauth-apple' : 'btn-oauth-google';
+      const btn = document.getElementById(btnId);
+
+      if (!endpoint) {
+        showAuthFeedback(`Provedor ${label} não configurado.`);
+        return;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.style.opacity = '0.7';
+      }
+
+      recordLastAuthMethod(provider);
+      window.location.assign(endpoint);
+    }
+
+    async function hydrateAuthenticatedServerSession() {
+      const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      if (!isHttpOrigin) return null;
+
+      try {
+        const res = await fetch(OAUTH_ENDPOINTS.session, {
+          method: 'GET',
+          credentials: 'include',
+          headers: { 'Accept': 'application/json' }
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (!data || !data.authenticated || !data.user || !data.user.id) return null;
+
+        serverAuthenticatedUser = data.user;
+        const accountKey = `oauth_${data.user.provider || 'server'}_${data.user.id}`;
+        const db = getUsersDB();
+        if (!db[accountKey]) {
+          db[accountKey] = {
+            id: data.user.id,
+            name: data.user.name || 'Usuário',
+            email: data.user.email || `${data.user.provider || 'conta'} verificada`,
+            authProvider: data.user.provider || 'oauth',
+            csrfToken: data.csrfToken || null,
+            createdAt: new Date().toISOString(),
+            lgpdConsentAt: new Date().toISOString(),
+            tutorialSeen: false,
+            routines: [],
+            logs: {},
+            projects: [],
+            conversations: [],
+            agentActionLogs: [],
+            workoutPlan: null,
+            workoutLogs: [],
+            measurementsHistory: [],
+            dietData: null
+          };
+        } else {
+          db[accountKey].name = data.user.name || db[accountKey].name;
+          db[accountKey].csrfToken = data.csrfToken || db[accountKey].csrfToken;
+        }
+        saveUsersDB(db);
+        setActiveSession(accountKey);
+        return db[accountKey];
+      } catch {
+        return null;
+      }
+    }
+
+    function initScrollRevealAndParallax() {
+      const revealEls = document.querySelectorAll('.scroll-reveal');
+      if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach(entry => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('is-visible');
+              io.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.1 });
+        revealEls.forEach(el => io.observe(el));
+      } else {
+        revealEls.forEach(el => el.classList.add('is-visible'));
+      }
+      initInertiaSmoothScroll();
+    }
+
+    function triggerScrollRevealCheck() {
+      document.querySelectorAll('.scroll-reveal:not(.is-visible)').forEach(el => {
+        const rect = el.getBoundingClientRect();
+        if (rect.top < window.innerHeight * 0.92) {
+          el.classList.add('is-visible');
+        }
+      });
+    }
+
+    // =========================================================================
+    // 3. VITRINE INTERATIVA & FAQ
+    // =========================================================================
+    const SHOWCASE_SLIDES = [
+      {
+        windowLabel: 'nexus.app/gemini-agent',
+        caption: 'Google Gemini Function Calling oficial com validação estrita de parâmetros, allowlist e autorização explícita antes de alterar dados.',
+        html: `
+          <div class="space-y-3 text-xs ux-arc-enter">
+            <div class="p-3.5 rounded-2xl bg-violet-600/30 border border-violet-400/40 ml-auto max-w-[85%] text-white">
+              Adicione estudar Java às 19:00 de segunda a sexta.
+            </div>
+            <div class="p-4 rounded-2xl bg-black/50 border border-white/10 max-w-[92%] space-y-2.5 text-zinc-200">
+              <p class="font-bold text-violet-300">NEXUS • FUNCTION CALLING VALIDADO (create_task)</p>
+              <p>Preparei o hábito <strong>"Estudar Java" às 19:00 (Seg–Sex)</strong>. Autorize abaixo para gravar na sua agenda:</p>
+              <div class="flex flex-wrap gap-2 pt-1">
+                <span class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold">✓ Autorizar ação</span>
+                <span class="px-3 py-1.5 rounded-xl bg-white/10 text-zinc-300">Cancelar</span>
+              </div>
+            </div>
+          </div>
+        `
+      },
+      {
+        windowLabel: 'nexus.app/modo-visual-tea-tdah',
+        caption: 'Modo "Dia Difícil" sem cobranças + Rotina Visual Passo a Passo com pictogramas grandes e temporizador.',
+        html: `
+          <div class="space-y-3 text-xs ux-arc-enter">
+            <div class="p-4 rounded-2xl bg-black/50 border border-cyan-400/30 text-center space-y-2">
+              <span class="text-4xl block">📚</span>
+              <p class="font-bold text-base text-white">Passo 1 de 2: Estudar 15 minutos</p>
+              <p class="font-mono text-2xl text-cyan-300 font-bold">15:00</p>
+              <p class="text-zinc-300">Um passo de cada vez, sem sobrecarga sensorial.</p>
+            </div>
+          </div>
+        `
+      },
+      {
+        windowLabel: 'nexus.app/seguranca-nutri-treino',
+        caption: 'Bloqueio estruturado de 8 alérgenos, porções alinhadas à meta kcal e treino adaptado à dor.',
+        html: `
+          <div class="p-4 rounded-2xl bg-black/50 border border-white/10 space-y-2 text-xs text-zinc-200 ux-arc-enter">
+            <p class="font-bold text-emerald-300">MOTOR DE SEGURANÇA ATIVO</p>
+            <p>• Alérgenos bloqueados automaticamente (Amendoim ≠ Castanhas, Ovo, Leite, Glúten, Soja, Peixe, Frutos do mar).</p>
+            <p>• Treino adaptado: substitui impacto em caso de dor no joelho, lombar ou ombro.</p>
+          </div>
+        `
+      },
+      {
+        windowLabel: 'nexus.app/seguranca-lgpd',
+        caption: 'Autenticação OAuth real com cookies HttpOnly, migração v3→v4 automática e auditoria completa de ações.',
+        html: `
+          <div class="p-4 rounded-2xl bg-black/50 border border-white/10 space-y-2 text-xs text-zinc-200 ux-arc-enter">
+            <p class="font-bold text-amber-300">SEGURANÇA & GOVERNANÇA LGPD</p>
+            <p>• Sessão protegida por backend seguro e PBKDF2 600k iterações para contas locais.</p>
+            <p>• Detecção de crise emocional exibe CVV 188 e SAMU 192 em destaque imediato.</p>
+            <p>• Histórico de ações auditável e exportação de relatório PDF consentida.</p>
+          </div>
+        `
+      }
+    ];
+
+    let currentShowcaseIdx = 0;
+    let showcaseInterval = null;
+
+    function selectShowcaseStep(idx) {
+      currentShowcaseIdx = idx;
+      const slide = SHOWCASE_SLIDES[idx];
+      if (!slide) return;
+
+      const stage = document.getElementById('showcase-stage');
+      const winLabel = document.getElementById('showcase-window-label');
+      const caption = document.getElementById('showcase-caption');
+      if (stage) stage.innerHTML = slide.html;
+      if (winLabel) winLabel.textContent = slide.windowLabel;
+      if (caption) caption.textContent = slide.caption;
+
+      SHOWCASE_SLIDES.forEach((_, i) => {
+        const bar = document.getElementById(`showcase-bar-${i}`);
+        const title = document.getElementById(`showcase-title-${i}`);
+        if (bar) {
+          bar.classList.remove('showcase-progress-active');
+          bar.style.width = i < idx ? '100%' : '0%';
+          if (i === idx) {
+            void bar.offsetWidth;
+            bar.classList.add('showcase-progress-active');
+          }
+        }
+        if (title) {
+          title.className = i === idx
+            ? 'text-base sm:text-lg font-semibold text-white transition'
+            : 'text-base sm:text-lg font-medium text-zinc-400 group-hover:text-zinc-200 transition';
+        }
+      });
+
+      if (showcaseInterval) {
+        clearInterval(showcaseInterval);
+        showcaseInterval = setInterval(() => {
+          selectShowcaseStep((currentShowcaseIdx + 1) % SHOWCASE_SLIDES.length);
+        }, 6000);
+      }
+    }
+
+    function startShowcaseAutoplay() {
+      stopShowcaseAutoplay();
+      selectShowcaseStep(0);
+      showcaseInterval = setInterval(() => {
+        selectShowcaseStep((currentShowcaseIdx + 1) % SHOWCASE_SLIDES.length);
+      }, 6000);
+    }
+
+    function stopShowcaseAutoplay() {
+      if (showcaseInterval) {
+        clearInterval(showcaseInterval);
+        showcaseInterval = null;
+      }
+    }
+
+    const LANDING_FAQS = [
+      { q: 'O Nexus substitui médico, psicólogo, nutricionista ou personal trainer?', a: 'Não. As sugestões de rotina, treino e alimentação são educativas e organizacionais. Para diagnósticos, prescrições ou condições clínicas, procure sempre um profissional habilitado (CRM, CRP, CRN ou CREF).' },
+      { q: 'Meus dados ficam protegidos e em conformidade com a LGPD?', a: 'Sim. Suas preferências e dados locais ficam no navegador e você pode exportar backup JSON ou excluir definitivamente sua conta e registros a qualquer momento (Art. 18 da LGPD).' },
+      { q: 'O Agente Gemini altera minha rotina sem a minha permissão?', a: 'Nunca. Toda alteração proposta pela IA passa por um cartão de autorização explícita para você revisar e aprovar antes de ser gravada na sua agenda.' },
+      { q: 'Como funciona a acessibilidade e o suporte a TEA/TDAH?', a: 'O Nexus inclui alto contraste, fonte para dislexia (Lexend), régua e máscara de leitura, modo calmo sem animações, leitura em voz alta (TTS), VLibras, Modo Dia Difícil e Rotina Visual Passo a Passo com temporizador.' },
+      { q: 'Consigo ler arquivos PDF e Word (DOCX) direto no chat?', a: 'Sim. O navegador extrai o texto localmente usando PDF.js e Mammoth.js para que você possa visualizar o conteúdo ou pedir resumos e tarefas ao agente.' },
+      { q: 'Preciso cadastrar meu cartão para usar a aba Faturas do Cartão?', a: 'Não. O cadastro do cartão é 100% opcional e fica salvo apenas localmente no seu navegador. Você pode registrar gastos e assinaturas mensais normalmente.' }
+    ];
+
+    function renderLandingFaq() {
+      const container = document.getElementById('landing-faq-list');
+      if (!container) return;
+      container.innerHTML = LANDING_FAQS.map((item, idx) => `
+        <div class="rounded-2xl border border-white/10 bg-[#181922] overflow-hidden">
+          <button type="button" onclick="toggleFaqItem(${idx})" aria-expanded="false" id="faq-btn-${idx}" class="w-full min-h-[48px] px-5 py-4 text-left flex items-center justify-between gap-4 hover:bg-white/5">
+            <span class="font-semibold text-sm text-white">${escapeHtml(item.q)}</span>
+            <span id="faq-icon-${idx}" class="text-xl text-violet-400 font-bold shrink-0">+</span>
+          </button>
+          <div id="faq-body-${idx}" class="hidden px-5 pb-4 text-xs sm:text-sm text-zinc-300 leading-relaxed border-t border-white/10 pt-3">
+            ${escapeHtml(item.a)}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function toggleFaqItem(idx) {
+      const body = document.getElementById(`faq-body-${idx}`);
+      const icon = document.getElementById(`faq-icon-${idx}`);
+      const btn = document.getElementById(`faq-btn-${idx}`);
+      if (!body) return;
+      const isHidden = body.classList.contains('hidden');
+      body.classList.toggle('hidden', !isHidden);
+      if (icon) icon.textContent = isHidden ? '−' : '+';
+      if (btn) btn.setAttribute('aria-expanded', String(isHidden));
+    }
+
+    function setFeedbackRating(stars) {
+      selectedFeedbackRating = stars;
+      document.querySelectorAll('.fb-star-btn').forEach(btn => {
+        const val = Number(btn.getAttribute('data-star'));
+        if (val === stars) {
+          btn.className = 'fb-star-btn min-h-[36px] px-3 py-1.5 rounded-lg border border-violet-500 bg-violet-600/30 text-amber-300 font-bold';
+        } else {
+          btn.className = 'fb-star-btn min-h-[36px] px-3 py-1.5 rounded-lg border border-white/15 bg-black/30 text-amber-400 font-bold';
+        }
+      });
+    }
+
+    async function submitUserFeedback(e) {
+      e.preventDefault();
+      const author = (document.getElementById('fb-author').value.trim() || 'Anônimo').slice(0, 80);
+      const category = document.getElementById('fb-category').value;
+      const message = document.getElementById('fb-message').value.trim().slice(0, 1500);
+      if (!message) return;
+
+      const submitBtn = document.getElementById('fb-submit-btn');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Enviando...';
+      }
+
+      const payload = {
+        id: 'fb_' + Date.now(),
+        author,
+        category,
+        rating: selectedFeedbackRating,
+        message,
+        createdAt: new Date().toISOString()
+      };
+
+      const savedLocal = JSON.parse(localStorage.getItem(STORAGE_KEY_FEEDBACKS) || '[]');
+      savedLocal.push(payload);
+      localStorage.setItem(STORAGE_KEY_FEEDBACKS, JSON.stringify(savedLocal));
+
+      let apiStatusText = 'O feedback foi salvo localmente neste navegador.';
+      try {
+        const res = await fetch(FEEDBACK_API_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          apiStatusText = 'Feedback registrado no servidor com sucesso!';
+        }
+      } catch (_) {}
+
+      const subject = encodeURIComponent(`[Nexus Feedback] ${category} (${selectedFeedbackRating}/5)`);
+      const body = encodeURIComponent(`De: ${author}\nCategoria: ${category}\nNota: ${selectedFeedbackRating}/5\n\nMensagem:\n${message}`);
+      const mailtoHref = `mailto:${FEEDBACK_CONTACT_EMAIL}?subject=${subject}&body=${body}`;
+
+      document.getElementById('fb-mailto-link').href = mailtoHref;
+      document.getElementById('fb-success-detail').textContent = `${apiStatusText} Você também pode enviar uma cópia manual pelo seu aplicativo de e-mail.`;
+      openAnimatedModal('feedback-status-modal');
+
+      e.target.reset();
+      setFeedbackRating(5);
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Enviar feedback →';
+      }
+    }
+
+    function closeFeedbackStatusModal() {
+      closeAnimatedModal('feedback-status-modal');
+    }
+
+    // =========================================================================
+    // 4. PREFERÊNCIAS, ACESSIBILIDADE E POPOVER RÁPIDO
+    // =========================================================================
+    function loadPrefs() {
+      try {
+        return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(STORAGE_KEY_PREFS) || '{}') };
+      } catch {
+        return { ...DEFAULT_PREFS };
+      }
+    }
+
+    function savePrefs() {
+      localStorage.setItem(STORAGE_KEY_PREFS, JSON.stringify(prefs));
+      applyPrefsToDOM();
+    }
+
+    function applyPrefsToDOM() {
+      const root = document.documentElement;
+      root.setAttribute('data-palette', prefs.palette);
+      root.setAttribute('data-high-contrast', String(prefs.highContrast));
+      root.setAttribute('data-dyslexia', String(prefs.dyslexiaFont));
+      root.setAttribute('data-calm-mode', String(prefs.calmMode));
+      root.style.setProperty('--font-scale', prefs.fontScale);
+
+      document.getElementById('reading-ruler').style.display = prefs.readingRuler ? 'block' : 'none';
+      document.getElementById('reading-mask-top').style.display = prefs.readingMask ? 'block' : 'none';
+      document.getElementById('reading-mask-bottom').style.display = prefs.readingMask ? 'block' : 'none';
+
+      const vlContainer = document.getElementById('vlibras-root');
+      if (vlContainer) {
+        if (prefs.vlibrasEnabled) {
+          vlContainer.classList.remove('hidden');
+          ensureVLibrasScriptLoaded();
+        } else {
+          vlContainer.classList.add('hidden');
+        }
+      }
+
+      if (prefs.cookieConsent === null) {
+        document.getElementById('cookie-banner').classList.remove('hidden');
+      } else {
+        document.getElementById('cookie-banner').classList.add('hidden');
+      }
+
+      updateQuickPaletteCheckmarks();
+    }
+
+    function ensureVLibrasScriptLoaded() {
+      if (window.__nexusVlibrasLoaded) return;
+      window.__nexusVlibrasLoaded = true;
+      const script = document.createElement('script');
+      script.src = 'https://vlibras.gov.br/app/vlibras-plugin.js';
+      script.async = true;
+      script.onload = () => {
+        try {
+          if (window.VLibras && window.VLibras.Widget) {
+            new window.VLibras.Widget('https://vlibras.gov.br/app');
+          }
+        } catch (_) {}
+      };
+      document.body.appendChild(script);
+    }
+
+    function acceptAllCookies() {
+      prefs.cookieConsent = 'all';
+      savePrefs();
+      showToast('Preferências de privacidade salvas.', null, 'success');
+    }
+
+    document.addEventListener('pointermove', (e) => {
+      if (prefs.readingRuler) {
+        document.getElementById('reading-ruler').style.top = e.clientY + 'px';
+      }
+      if (prefs.readingMask) {
+        const band = 95;
+        const topH = Math.max(0, e.clientY - band / 2);
+        const botTop = e.clientY + band / 2;
+        const topEl = document.getElementById('reading-mask-top');
+        const botEl = document.getElementById('reading-mask-bottom');
+        topEl.style.top = '0px';
+        topEl.style.height = topH + 'px';
+        botEl.style.top = botTop + 'px';
+        botEl.style.height = Math.max(0, window.innerHeight - botTop) + 'px';
+      }
+    });
+
+    function toggleGeminiSettingsPopover(e) {
+      e.stopPropagation();
+      const pop = document.getElementById('gemini-settings-popover');
+      const btn = document.getElementById('gemini-gear-btn');
+      if (!pop) return;
+      const willOpen = pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !willOpen);
+      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen) {
+        updateQuickPaletteCheckmarks();
+      } else {
+        document.getElementById('gemini-theme-submenu')?.classList.add('hidden');
+        document.getElementById('gemini-theme-btn')?.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    function closeGeminiSettingsPopover() {
+      const pop = document.getElementById('gemini-settings-popover');
+      const btn = document.getElementById('gemini-gear-btn');
+      const sub = document.getElementById('gemini-theme-submenu');
+      if (pop) pop.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+      if (sub) sub.classList.add('hidden');
+      document.getElementById('gemini-theme-btn')?.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleGeminiThemeSubmenu(e) {
+      e.stopPropagation();
+      const sub = document.getElementById('gemini-theme-submenu');
+      const btn = document.getElementById('gemini-theme-btn');
+      if (!sub) return;
+      const willOpen = sub.classList.contains('hidden');
+      sub.classList.toggle('hidden', !willOpen);
+      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+      if (willOpen) updateQuickPaletteCheckmarks();
+    }
+
+    function setQuickPalette(val) {
+      if (val === 'contraste') {
+        prefs.highContrast = true;
+      } else {
+        prefs.highContrast = false;
+        prefs.palette = val;
+      }
+      savePrefs();
+      const labels = {
+        padrao: 'Padrão Claro',
+        escuro: 'Modo Escuro',
+        suave: 'Verde Suave',
+        sepia: 'Sépia Calmo',
+        contraste: 'Alto Contraste'
+      };
+      showToast(`Tema alterado para ${labels[val] || val}.`, null, 'success');
+    }
+
+    function updateQuickPaletteCheckmarks() {
+      const activeKey = prefs.highContrast ? 'contraste' : prefs.palette;
+      ['padrao', 'escuro', 'suave', 'sepia', 'contraste'].forEach(k => {
+        const el = document.getElementById(`pal-check-${k}`);
+        if (el) el.classList.toggle('hidden', k !== activeKey);
+      });
+    }
+
+    function openShortcutsModal(ev = null) {
+      openAnimatedModal('shortcuts-modal', ev);
+    }
+
+    function closeShortcutsModal() {
+      closeAnimatedModal('shortcuts-modal');
+    }
+
+    let currentHistoryModalTab = 'convs';
+    function openNexusHistoryModal(ev = null) {
+      currentHistoryModalTab = 'convs';
+      const searchEl = document.getElementById('nh-search-input');
+      if (searchEl) searchEl.value = '';
+      switchHistoryModalTab('convs');
+      openAnimatedModal('nexus-history-modal', ev);
+    }
+
+    function closeNexusHistoryModal() {
+      closeAnimatedModal('nexus-history-modal');
+    }
+
+    function switchHistoryModalTab(tab) {
+      currentHistoryModalTab = tab;
+      const convBtn = document.getElementById('nh-tab-convs');
+      const actBtn = document.getElementById('nh-tab-actions');
+      const searchWrap = document.getElementById('nh-search-wrap');
+      if (tab === 'convs') {
+        if (convBtn) convBtn.className = 'min-h-[34px] px-3.5 py-1.5 rounded-xl bg-violet-700 text-white text-xs font-semibold';
+        if (actBtn) actBtn.className = 'min-h-[34px] px-3.5 py-1.5 rounded-xl border text-xs font-semibold';
+        if (searchWrap) searchWrap.classList.remove('hidden');
+        renderNexusHistoryModalList(document.getElementById('nh-search-input')?.value || '');
+      } else {
+        if (actBtn) actBtn.className = 'min-h-[34px] px-3.5 py-1.5 rounded-xl bg-violet-700 text-white text-xs font-semibold';
+        if (convBtn) convBtn.className = 'min-h-[34px] px-3.5 py-1.5 rounded-xl border text-xs font-semibold';
+        if (searchWrap) searchWrap.classList.add('hidden');
+        renderAgentAuditLogsInModal();
+      }
+    }
+
+    function renderAgentAuditLogsInModal() {
+      const list = document.getElementById('nh-modal-list');
+      const user = getCurrentUser();
+      if (!list || !user) return;
+      const logs = Array.isArray(user.agentActionLogs) ? user.agentActionLogs : [];
+      if (!logs.length) {
+        list.innerHTML = `<div class="p-6 text-center text-xs rounded-2xl border" style="background-color: var(--bg-input); border-color: var(--border-color); color: var(--text-secondary);">Nenhuma ação do agente registrada ainda. Quando você autorizar alterações propostas pelo Gemini, elas aparecerão aqui para auditoria.</div>`;
+        return;
+      }
+      list.innerHTML = [...logs].reverse().map(l => `
+        <div class="p-3 rounded-2xl border space-y-1 text-xs" style="background-color: var(--bg-input); border-color: var(--border-color);">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-bold text-violet-600">${escapeHtml(l.tool)}</span>
+            <span class="text-[11px] opacity-70">${escapeHtml(new Date(l.timestamp).toLocaleString('pt-BR'))}</span>
+          </div>
+          <p class="font-medium">${escapeHtml(l.summary)}</p>
+          <p class="text-[11px] opacity-70">Status: <strong>${escapeHtml(l.status)}</strong></p>
+        </div>
+      `).join('');
+    }
+
+    function renderNexusHistoryModalList(query = '') {
+      const list = document.getElementById('nh-modal-list');
+      const user = getCurrentUser();
+      if (!list || !user) return;
+      const q = normalizeText(query.trim());
+      const convs = (user.conversations || []).filter(c => {
+        if (!q) return true;
+        if (normalizeText(c.title).includes(q)) return true;
+        return (c.messages || []).some(m => normalizeText(m.content).includes(q));
+      });
+
+      if (!convs.length) {
+        list.innerHTML = `<div class="p-6 text-center text-xs rounded-2xl border" style="background-color: var(--bg-input); border-color: var(--border-color); color: var(--text-secondary);">Nenhuma conversa encontrada${q ? ` para "${escapeHtml(query)}"` : ''}.</div>`;
+        return;
+      }
+
+      list.innerHTML = convs.map(c => {
+        const msgCount = (c.messages || []).length;
+        const proj = c.projectId ? (user.projects || []).find(p => p.id === c.projectId) : null;
+        return `
+          <div class="p-3 rounded-2xl border flex items-center justify-between gap-3 hover:border-violet-500 transition" style="background-color: var(--bg-input); border-color: var(--border-color);">
+            <button type="button" onclick="openConversation('${c.id}'); closeNexusHistoryModal();" class="flex-1 text-left min-w-0">
+              <p class="text-xs font-bold truncate">${escapeHtml(c.title || 'Conversa sem título')}</p>
+              <p class="text-[11px] opacity-75 mt-0.5 truncate">
+                ${msgCount} mensage${msgCount === 1 ? 'm' : 'ns'}${proj ? ` • Projeto: ${escapeHtml(proj.name)}` : ''}
+              </p>
+            </button>
+            <button type="button" onclick="deleteConversationById('${c.id}')" aria-label="Excluir conversa" class="min-w-[32px] min-h-[32px] rounded-lg hover:bg-red-500/15 text-red-600 text-xs font-bold shrink-0">✕</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function deleteConversationById(id) {
+      const user = getCurrentUser();
+      if (!user) return;
+      user.conversations = (user.conversations || []).filter(c => c.id !== id);
+      if (activeConversationId === id) {
+        activeConversationId = user.conversations[0]?.id || null;
+      }
+      saveCurrentUser(user);
+      renderConversationList();
+      renderActiveConversation();
+      renderNexusHistoryModalList(document.getElementById('nh-search-input')?.value || '');
+      showToast('Conversa removida.', null, 'info');
+    }
+
+    // =========================================================================
+    // 5. MOTOR DE ARCO E FOCO PARA MODAIS
+    // =========================================================================
+    const FOCUSABLE_SELECTOR = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+    function getActiveOpenDialog() {
+      const dialogs = Array.from(document.querySelectorAll('[role="dialog"]'));
+      const openDialogs = dialogs.filter(d => !d.classList.contains('hidden'));
+      return openDialogs.length ? openDialogs[openDialogs.length - 1] : null;
+    }
+
+    function captureModalFocusOrigin() {
+      lastFocusedElementBeforeModal = document.activeElement;
+    }
+
+    function restoreModalFocusOrigin() {
+      if (lastFocusedElementBeforeModal && typeof lastFocusedElementBeforeModal.focus === 'function') {
+        setTimeout(() => {
+          try { lastFocusedElementBeforeModal.focus(); } catch (_) {}
+        }, 10);
+      }
+    }
+
+    function openAnimatedModal(modalId, originEvent = null) {
+      const modal = document.getElementById(modalId);
+      if (!modal) return;
+      captureModalFocusOrigin();
+
+      const panel = modal.querySelector('.ux-modal-panel');
+      if (panel && !prefs.calmMode) {
+        let ox = window.innerWidth / 2;
+        let oy = window.innerHeight / 2;
+        if (originEvent && typeof originEvent.clientX === 'number' && (originEvent.clientX || originEvent.clientY)) {
+          ox = originEvent.clientX;
+          oy = originEvent.clientY;
+        } else if (lastFocusedElementBeforeModal && typeof lastFocusedElementBeforeModal.getBoundingClientRect === 'function') {
+          const r = lastFocusedElementBeforeModal.getBoundingClientRect();
+          if (r.width || r.height) {
+            ox = r.left + r.width / 2;
+            oy = r.top + r.height / 2;
+          }
+        }
+        const dx = Math.max(-180, Math.min(180, (ox - window.innerWidth / 2) * 0.35));
+        const dy = Math.max(-140, Math.min(140, (oy - window.innerHeight / 2) * 0.35));
+        panel.style.setProperty('--arc-dx', `${dx}px`);
+        panel.style.setProperty('--arc-dy', `${dy}px`);
+      }
+
+      modal.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        modal.classList.add('is-entering');
+      });
+
+      const firstFocus = modal.querySelector(FOCUSABLE_SELECTOR);
+      if (firstFocus) setTimeout(() => firstFocus.focus(), 60);
+    }
+
+    function closeAnimatedModal(modalId, restoreFocus = true) {
+  const modal = document.getElementById(modalId);
+  if (!modal) return;
+  modal.classList.remove('is-entering');
+  const delay = prefs.calmMode ? 0 : 210;
+  setTimeout(() => {
+    modal.classList.add('hidden');
+    if (restoreFocus) restoreModalFocusOrigin();
+  }, delay);
+}
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {
+        const appVisible = !document.getElementById('app-screen').classList.contains('hidden');
+        if (appVisible) {
+          e.preventDefault();
+          triggerFileUpload();
+        }
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key === '/') {
+        const appVisible = !document.getElementById('app-screen').classList.contains('hidden');
+        if (appVisible) {
+          e.preventDefault();
+          openShortcutsModal();
+        }
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        const activeDialog = getActiveOpenDialog();
+        if (activeDialog) {
+          e.preventDefault();
+          if (activeDialog.id === 'settings-modal') closeSettings();
+          else if (activeDialog.id === 'project-modal') closeProjectModal();
+          else if (activeDialog.id === 'personal-modal') closePersonalModal();
+          else if (activeDialog.id === 'diet-modal') closeDietModal();
+          else if (activeDialog.id === 'tutorial-modal') closeTutorial();
+          else if (activeDialog.id === 'visual-routine-modal') closeVisualRoutineModal();
+          else if (activeDialog.id === 'pdf-consent-modal') closePdfShareConsentModal();
+          else if (activeDialog.id === 'feedback-status-modal') closeFeedbackStatusModal();
+          else if (activeDialog.id === 'backup-confirm-modal') closeBackupConfirmModal();
+          else if (activeDialog.id === 'delete-account-modal') closeDeleteAccountModal();
+          else if (activeDialog.id === 'shortcuts-modal') closeShortcutsModal();
+          else if (activeDialog.id === 'nexus-history-modal') closeNexusHistoryModal();
+          else if (activeDialog.id === 'doc-viewer-modal') closeDocViewerModal();
+          else if (activeDialog.id === 'expense-modal') closeExpenseModal();
+          else if (activeDialog.id === 'card-modal') closeCardModal();
+          else if (activeDialog.id === 'edit-routine-modal') closeEditRoutineModal();
+          else if (activeDialog.id === 'focus-timer-modal') closeFocusTimerModal();
+          else if (activeDialog.id === 'command-palette-modal') closeCommandPalette();
+          return;
+        }
+        closeLandingDropdown();
+        closeGeminiSettingsPopover();
+        closeAllComposerMenus();
+        toggleHistoryColumn(false);
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const activeDialog = getActiveOpenDialog();
+        if (!activeDialog) return;
+        const focusables = Array.from(activeDialog.querySelectorAll(FOCUSABLE_SELECTOR)).filter(el => el.offsetParent !== null);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    });
+
+    // =========================================================================
+    // 6. TUTORIAL INTERATIVO
+    // =========================================================================
+    const TUTORIAL_STEPS = [
+      {
+        icon: '🤖',
+        title: 'Bem-vindo ao Nexus v4.1',
+        desc: 'O Nexus agora opera com Google Gemini Function Calling oficial, leitura real de documentos PDF/DOCX, migração segura de dados v3 e autenticação OAuth real.'
+      },
+      {
+        icon: '🔐',
+        title: 'Autorização Explícita (Governança)',
+        desc: 'Sempre que a IA propuser adicionar, alterar ou concluir um hábito, você revisa um cartão claro e clica em "Autorizar ação" antes de qualquer gravação.'
+      },
+      {
+        icon: '🧩',
+        title: 'Modo Visual TEA/TDAH e "Dia Difícil"',
+        desc: 'Use o botão "Passo a Passo" no topo para visualizar uma tarefa de cada vez com temporizador de foco, ou ative a rotina mínima nos dias mais difíceis.'
+      },
+      {
+        icon: '📊',
+        title: 'Painel Real (0%) e Relatórios PDF',
+        desc: 'Seus gráficos começam em 0% e evoluem com base apenas nos seus hábitos concluídos. Exporte relatórios PDF limpos ou copie o resumo semanal em um clique.'
+      }
+    ];
+    let currentTutorialStep = 0;
+
+    function openTutorial(ev = null) {
+      currentTutorialStep = 0;
+      renderTutorialStep();
+      openAnimatedModal('tutorial-modal', ev);
+    }
+
+    function goToTutorialStep(idx) {
+      currentTutorialStep = idx;
+      renderTutorialStep();
+    }
+
+    function renderTutorialStep() {
+      const s = TUTORIAL_STEPS[currentTutorialStep];
+      document.getElementById('tut-step-badge').textContent = `Passo ${currentTutorialStep + 1} de ${TUTORIAL_STEPS.length}`;
+      document.getElementById('tut-icon').textContent = s.icon;
+      document.getElementById('tut-title').textContent = s.title;
+      document.getElementById('tut-desc').textContent = s.desc;
+      document.getElementById('tut-prev-btn').disabled = currentTutorialStep === 0;
+      document.getElementById('tut-next-btn').textContent = currentTutorialStep === TUTORIAL_STEPS.length - 1 ? 'Começar agora ✓' : 'Próximo →';
+      for (let i = 0; i < TUTORIAL_STEPS.length; i++) {
+        const bar = document.querySelector(`#tut-dot-${i} span`);
+        if (bar) bar.className = `w-full h-1.5 rounded-full block ${i <= currentTutorialStep ? 'bg-violet-600' : 'bg-zinc-300'}`;
+      }
+    }
+
+    function nextTutorialStep() {
+      if (currentTutorialStep < TUTORIAL_STEPS.length - 1) {
+        currentTutorialStep++;
+        renderTutorialStep();
+      } else {
+        closeTutorial();
+      }
+    }
+
+    function prevTutorialStep() {
+      if (currentTutorialStep > 0) {
+        currentTutorialStep--;
+        renderTutorialStep();
+      }
+    }
+
+    function closeTutorial(markSeen = true) {
+      closeAnimatedModal('tutorial-modal');
+      if (markSeen) {
+        const user = getCurrentUser();
+        if (user) {
+          user.tutorialSeen = true;
+          saveCurrentUser(user);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 7. BANCO LOCAL, AUTENTICAÇÃO PBKDF2, BACKUP E EXCLUSÃO LGPD
+    // =========================================================================
+    function getUsersDB() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY_USERS) || '{}');
+      } catch {
+        return {};
+      }
+    }
+
+    function saveUsersDB(db) {
+      localStorage.setItem(STORAGE_KEY_USERS, JSON.stringify(db));
+    }
+
+    function getActiveSessionEmail() {
+      try {
+        const raw = sessionStorage.getItem(STORAGE_KEY_SESSION) || localStorage.getItem(STORAGE_KEY_SESSION);
+        if (!raw) return null;
+        if (raw.startsWith('{')) {
+          const parsed = JSON.parse(raw);
+          if (!parsed.email || (parsed.expiresAt && Date.now() > parsed.expiresAt)) {
+            clearActiveSession();
+            return null;
+          }
+          return parsed.email;
+        }
+        return raw;
+      } catch {
+        return null;
+      }
+    }
+
+    function setActiveSession(email) {
+      const payload = JSON.stringify({
+        email,
+        issuedAt: Date.now(),
+        expiresAt: Date.now() + SESSION_TTL_MS
+      });
+      sessionStorage.setItem(STORAGE_KEY_SESSION, payload);
+      localStorage.setItem(STORAGE_KEY_SESSION, payload);
+    }
+
+    function clearActiveSession() {
+      sessionStorage.removeItem(STORAGE_KEY_SESSION);
+      localStorage.removeItem(STORAGE_KEY_SESSION);
+    }
+
+    function getCurrentUser() {
+      const email = getActiveSessionEmail();
+      if (!email) return null;
+      const db = getUsersDB();
+      const user = db[email];
+      if (!user) return null;
+      if (!user.logs) user.logs = {};
+      if (!user.projects) user.projects = [];
+      if (!user.conversations) user.conversations = [];
+      if (!user.agentActionLogs) user.agentActionLogs = [];
+      if (!user.routines) user.routines = [];
+      if (!user.workoutLogs) user.workoutLogs = [];
+      if (!user.measurementsHistory) user.measurementsHistory = [];
+      user.routines.forEach(r => {
+        if (!Array.isArray(r.daysOfWeek) || !r.daysOfWeek.length) {
+          r.daysOfWeek = [0, 1, 2, 3, 4, 5, 6];
+        }
+        if (typeof r.endTime !== 'string') r.endTime = '';
+      });
+      return user;
+    }
+
+        let syncDebounceTimer = null;
+
+    function saveCurrentUser(user) {
+      const email = getActiveSessionEmail();
+      if (!email) return;
+      user.updatedAt = new Date().toISOString();
+      const db = getUsersDB();
+      db[email] = user;
+      saveUsersDB(db);
+
+      // Gancho automático para futura integração com back-end Node/Vercel
+      if ((window.location.protocol === 'http:' || window.location.protocol === 'https:') && serverAuthenticatedUser) {
+        clearTimeout(syncDebounceTimer);
+        syncDebounceTimer = setTimeout(() => {
+          fetch('/api/sync', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(user.csrfToken ? { 'X-CSRF-Token': user.csrfToken } : {})
+            },
+            body: JSON.stringify({
+              routines: user.routines,
+              logs: user.logs,
+              inboxTasks: user.inboxTasks || [],
+              dailyReviews: user.dailyReviews || {},
+              deferredLogs: user.deferredLogs || [],
+              updatedAt: user.updatedAt
+            })
+          }).catch(() => {});
+        }, 1200);
+      }
+    }
+
+    function getLoginAttempts() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY_ATTEMPTS) || '{"count":0,"lockedUntil":0}');
+      } catch {
+        return { count: 0, lockedUntil: 0 };
+      }
+    }
+
+    function saveLoginAttempts(data) {
+      localStorage.setItem(STORAGE_KEY_ATTEMPTS, JSON.stringify(data));
+    }
+
+    function checkLockoutStatus() {
+      const attempts = getLoginAttempts();
+      const now = Date.now();
+      const alertBox = document.getElementById('lockout-alert');
+      const loginBtn = document.getElementById('login-submit-btn');
+
+      if (attempts.lockedUntil && attempts.lockedUntil > now) {
+        const remainingMs = attempts.lockedUntil - now;
+        const hrs = Math.floor(remainingMs / 3600000);
+        const mins = Math.ceil((remainingMs % 3600000) / 60000);
+        if (alertBox) alertBox.classList.remove('hidden');
+        const timerEl = document.getElementById('lockout-timer-text');
+        if (timerEl) timerEl.textContent = `Você excedeu 5 tentativas incorretas. Tente novamente em ${hrs}h ${mins}min.`;
+        if (loginBtn) {
+          loginBtn.disabled = true;
+          loginBtn.style.opacity = '0.5';
+        }
+        return true;
+      } else {
+        if (attempts.lockedUntil && attempts.lockedUntil <= now) {
+          saveLoginAttempts({ count: 0, lockedUntil: 0 });
+        }
+        if (alertBox) alertBox.classList.add('hidden');
+        if (loginBtn) {
+          loginBtn.disabled = false;
+          loginBtn.style.opacity = '1';
+        }
+        return false;
+      }
+    }
+
+    function showAuthFeedback(msg, isError = true) {
+      const el = document.getElementById('auth-feedback');
+      if (!el) return;
+      el.className = `mb-4 p-3 rounded-xl text-xs font-medium border ${
+        isError ? 'bg-red-950/80 border-red-500 text-red-100' : 'bg-emerald-950/80 border-emerald-500 text-emerald-100'
+      }`;
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function hideAuthFeedback() {
+      document.getElementById('auth-feedback')?.classList.add('hidden');
+    }
+
+   function switchAuthTab(tab) {
+      hideAuthFeedback();
+      const isRegister = tab === 'register';
+      const loginTab = document.getElementById('tab-auth-login');
+      const regTab = document.getElementById('tab-auth-register');
+      const nameGroup = document.getElementById('auth-name-group');
+      const heading = document.getElementById('auth-heading');
+      const subheading = document.getElementById('auth-subheading');
+      const submitBtn = document.getElementById('auth-submit-btn');
+      const forgotWrap = document.getElementById('auth-forgot-wrapper');
+
+      if (loginTab && regTab) {
+        loginTab.className = !isRegister
+          ? 'py-2 rounded-full bg-[#10B981] text-[#0F1115] text-xs font-bold transition shadow-sm'
+          : 'py-2 rounded-full text-[#94A3B8] hover:text-[#F8FAFC] text-xs font-semibold transition';
+        regTab.className = isRegister
+          ? 'py-2 rounded-full bg-[#10B981] text-[#0F1115] text-xs font-bold transition shadow-sm'
+          : 'py-2 rounded-full text-[#94A3B8] hover:text-[#F8FAFC] text-xs font-semibold transition';
+      }
+      if (nameGroup) nameGroup.classList.toggle('hidden', !isRegister);
+      if (heading) heading.textContent = isRegister ? 'Crie sua conta' : 'Bem-vindo de volta';
+      if (subheading) subheading.textContent = isRegister ? 'Configure seu agente inteligente em segundos.' : 'Entre para continuar de onde parou.';
+      if (submitBtn) submitBtn.textContent = isRegister ? 'Criar conta' : 'Entrar';
+      if (forgotWrap) forgotWrap.classList.toggle('hidden', isRegister);
+    }
+
+        async function handleAuthSubmit(e) {
+      e.preventDefault();
+      const isRegister = !document.getElementById('auth-name-group')?.classList.contains('hidden');
+      const email = document.getElementById('auth-email').value.trim().toLowerCase();
+      const pwd = document.getElementById('auth-password').value;
+      const name = (document.getElementById('auth-name')?.value.trim() || email.split('@')[0] || 'Usuário').slice(0, 80);
+
+      if (pwd.length < 8) {
+        showToast('A senha deve ter no mínimo 8 caracteres.', null, 'warning');
+        return;
+      }
+
+      const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      if (isHttpOrigin) {
+        try {
+          const res = await fetch('/api/auth', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: isRegister ? 'register' : 'login',
+              name,
+              email,
+              password: pwd
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            showToast(data.error || 'Não foi possível autenticar no servidor.', null, 'error');
+            return;
+          }
+
+          serverAuthenticatedUser = data.user;
+          const db = getUsersDB();
+          if (!db[email]) {
+            db[email] = {
+              id: data.user.id,
+              name: data.user.name || name,
+              email,
+              csrfToken: data.csrfToken || null,
+              createdAt: data.user.created_at || new Date().toISOString(),
+              lgpdConsentAt: new Date().toISOString(),
+              tutorialSeen: false,
+              routines: [],
+              logs: {},
+              projects: [],
+              conversations: [],
+              agentActionLogs: [],
+              workoutPlan: null,
+              workoutLogs: [],
+              measurementsHistory: [],
+              dietData: null
+            };
+          } else {
+            db[email].id = data.user.id;
+            db[email].name = data.user.name || db[email].name;
+            db[email].csrfToken = data.csrfToken || db[email].csrfToken;
+          }
+          saveUsersDB(db);
+          recordLastAuthMethod('email');
+          setActiveSession(email);
+          enterApp();
+          return;
+        } catch (_) {
+          // Fallback local apenas se o servidor estiver inacessível
+        }
+      }
+
+      const db = getUsersDB();
+      if (isRegister) {
+        if (db[email]) {
+          showToast('Já existe uma conta com este e-mail. Use a aba "Entrar".', null, 'warning');
+          return;
+        }
+        const passwordSalt = generateRandomSaltHex(16);
+        const passwordHash = await derivePbkdf2Hex(pwd, passwordSalt, PBKDF2_ITERATIONS);
+        db[email] = {
+          name,
+          email,
+          passwordSalt,
+          pbkdf2Iterations: PBKDF2_ITERATIONS,
+          passwordHash,
+          createdAt: new Date().toISOString(),
+          lgpdConsentAt: new Date().toISOString(),
+          tutorialSeen: false,
+          routines: [],
+          logs: {},
+          projects: [],
+          conversations: [],
+          agentActionLogs: [],
+          workoutPlan: null,
+          workoutLogs: [],
+          measurementsHistory: [],
+          dietData: null
+        };
+        saveUsersDB(db);
+        recordLastAuthMethod('email');
+        setActiveSession(email);
+        enterApp();
+        return;
+      }
+
+      const user = db[email];
+      const isValid = user ? await verifyUserPassword(user, pwd) : false;
+      if (!isValid) {
+        showToast('E-mail ou senha incorretos.', null, 'error');
+        return;
+      }
+      recordLastAuthMethod('email');
+      setActiveSession(email);
+      enterApp();
+    }
+
+    function checkPasswordStrength(pwd) {
+      const rLen = pwd.length >= 8;
+      const rUpper = /[A-Z]/.test(pwd) && /[a-z]/.test(pwd);
+      const rNum = /\d/.test(pwd);
+      const rSym = /[^A-Za-z0-9]/.test(pwd);
+      const mark = (id, ok, txt) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.textContent = (ok ? '✓ ' : '○ ') + txt;
+        el.className = ok ? 'text-emerald-300 font-semibold' : 'text-zinc-400';
+      };
+      mark('rule-len', rLen, 'Mínimo de 8 caracteres');
+      mark('rule-upper', rUpper, 'Pelo menos 1 letra maiúscula e 1 minúscula');
+      mark('rule-num', rNum, 'Pelo menos 1 número');
+      mark('rule-sym', rSym, 'Pelo menos 1 caractere especial (!@#$%&*)');
+      return rLen && rUpper && rNum && rSym;
+    }
+
+    async function handleRegister(e) {
+      e.preventDefault();
+      hideAuthFeedback();
+      if (checkLockoutStatus()) return;
+
+      const name = document.getElementById('reg-name').value.trim().slice(0, 80);
+      const email = document.getElementById('reg-email').value.trim().toLowerCase();
+      const pwd = document.getElementById('reg-password').value;
+      const lgpd = document.getElementById('reg-lgpd').checked;
+
+      if (!lgpd) {
+        showAuthFeedback('É necessário aceitar a Política de Privacidade e os termos da LGPD.');
+        return;
+      }
+      if (!checkPasswordStrength(pwd)) {
+        showAuthFeedback('A senha precisa atender a todos os critérios de segurança exibidos abaixo.');
+        return;
+      }
+
+      const db = getUsersDB();
+      if (db[email]) {
+        showAuthFeedback('Já existe uma conta cadastrada com este e-mail. Use a aba "Entrar".');
+        return;
+      }
+
+      const regBtn = document.getElementById('reg-submit-btn');
+      if (regBtn) { regBtn.disabled = true; regBtn.textContent = 'Criptografando senha...'; }
+
+      const passwordSalt = generateRandomSaltHex(16);
+      const passwordHash = await derivePbkdf2Hex(pwd, passwordSalt, PBKDF2_ITERATIONS);
+
+      db[email] = {
+        name,
+        email,
+        passwordSalt,
+        pbkdf2Iterations: PBKDF2_ITERATIONS,
+        passwordHash,
+        createdAt: new Date().toISOString(),
+        lgpdConsentAt: new Date().toISOString(),
+        tutorialSeen: false,
+        routines: [],
+        logs: {},
+        projects: [],
+        conversations: [],
+        agentActionLogs: [],
+        workoutPlan: null,
+        workoutLogs: [],
+        measurementsHistory: [],
+        dietData: null
+      };
+
+      saveUsersDB(db);
+      recordLastAuthMethod('email');
+      setActiveSession(email);
+      if (regBtn) { regBtn.disabled = false; regBtn.textContent = 'Criar conta e continuar'; }
+      enterApp();
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      hideAuthFeedback();
+      if (checkLockoutStatus()) return;
+
+      const email = document.getElementById('login-email').value.trim().toLowerCase();
+      const pwd = document.getElementById('login-password').value;
+      const db = getUsersDB();
+      const user = db[email];
+
+      const loginBtn = document.getElementById('login-submit-btn');
+      if (loginBtn) { loginBtn.disabled = true; loginBtn.textContent = 'Verificando...'; }
+
+      let isValid = false;
+      if (user) {
+        isValid = await verifyUserPassword(user, pwd);
+      }
+
+      if (loginBtn) { loginBtn.disabled = false; loginBtn.textContent = 'Continuar'; }
+
+      if (!isValid) {
+        const attempts = getLoginAttempts();
+        attempts.count += 1;
+        if (attempts.count >= 5) {
+          attempts.lockedUntil = Date.now() + 24 * 60 * 60 * 1000;
+          saveLoginAttempts(attempts);
+          checkLockoutStatus();
+          showAuthFeedback('Limite de 5 tentativas excedido. Acesso bloqueado por 24 horas.');
+        } else {
+          saveLoginAttempts(attempts);
+          showAuthFeedback(`Credenciais inválidas. Tentativa ${attempts.count} de 5.`);
+        }
+        return;
+      }
+
+      saveLoginAttempts({ count: 0, lockedUntil: 0 });
+      recordLastAuthMethod('email');
+      setActiveSession(email);
+      enterApp();
+    }
+
+    function renderSavedAccountsHint() {
+      const db = getUsersDB();
+      const emails = Object.keys(db).filter(k => !k.startsWith('oauth_'));
+      const box = document.getElementById('saved-accounts-hint');
+      if (!box) return;
+      if (emails.length) {
+        box.innerHTML = `<p class="text-[11px] opacity-80">Contas locais salvas neste dispositivo:</p><div class="flex flex-wrap justify-center gap-1.5 mt-1.5">${emails.map(em => `<button type="button" onclick="openEmailAuthStep('login'); document.getElementById('login-email').value='${escapeHtml(em)}'" class="text-[11px] px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-violet-200">${escapeHtml(em)}</button>`).join('')}</div>`;
+      } else {
+        box.innerHTML = '';
+      }
+    }
+
+    async function handleLogout() {
+      const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      if (isHttpOrigin && serverAuthenticatedUser) {
+        try {
+          await fetch(OAUTH_ENDPOINTS.logout, { method: 'POST', credentials: 'include' });
+        } catch (_) {}
+      }
+      serverAuthenticatedUser = null;
+      stopVoiceLiveSession();
+      stopActiveChatGeneration();
+      clearActiveSession();
+      closeSettings();
+      if (reminderMonitorInterval) {
+        clearInterval(reminderMonitorInterval);
+        reminderMonitorInterval = null;
+      }
+      goToLanding();
+      showToast('Sessão encerrada com segurança.', null, 'info');
+    }
+
+    function exportUserBackupJSON() {
+      const user = getCurrentUser();
+      if (!user) return;
+      const safeUser = { ...user };
+      delete safeUser.passwordHash;
+      delete safeUser.passwordSalt;
+      delete safeUser.pbkdf2Iterations;
+      delete safeUser.csrfToken;
+
+      const payload = {
+        app: 'Nexus Rotina e Produtividade',
+        version: '4.1',
+        exportedAt: new Date().toISOString(),
+        user: safeUser
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nexus-backup-${getLocalDateISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Backup JSON exportado (sem hash/salt de senha).', null, 'success');
+    }
+
+    function sanitizeImportedUser(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      const email = typeof raw.email === 'string' ? raw.email.trim().toLowerCase() : '';
+      if (!email || !email.includes('@') || email.length > 120) return null;
+      const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : 'Usuário';
+      const routines = Array.isArray(raw.routines)
+        ? raw.routines.slice(0, 120).filter(r => r && typeof r.title === 'string').map(r => ({
+            id: String(r.id || 'rot_' + Math.random().toString(36).slice(2, 8)).slice(0, 60),
+            title: String(r.title).trim().slice(0, 120),
+            time: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(r.time || '')) ? String(r.time) : '08:00',
+            endTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(String(r.endTime || '')) ? String(r.endTime) : '',
+            daysOfWeek: Array.isArray(r.daysOfWeek) ? r.daysOfWeek.filter(d => Number.isInteger(d) && d >= 0 && d <= 6) : [0, 1, 2, 3, 4, 5, 6]
+          }))
+        : [];
+      return {
+        name,
+        email,
+        createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+        lgpdConsentAt: typeof raw.lgpdConsentAt === 'string' ? raw.lgpdConsentAt : new Date().toISOString(),
+        tutorialSeen: Boolean(raw.tutorialSeen),
+        routines,
+        logs: raw.logs && typeof raw.logs === 'object' && !Array.isArray(raw.logs) ? raw.logs : {},
+        projects: Array.isArray(raw.projects) ? raw.projects.slice(0, 60) : [],
+        conversations: Array.isArray(raw.conversations) ? raw.conversations.slice(0, 100) : [],
+        agentActionLogs: Array.isArray(raw.agentActionLogs) ? raw.agentActionLogs.slice(0, 200) : [],
+        workoutPlan: raw.workoutPlan && typeof raw.workoutPlan === 'object' ? raw.workoutPlan : null,
+        workoutLogs: Array.isArray(raw.workoutLogs) ? raw.workoutLogs.slice(0, 365) : [],
+        measurementsHistory: Array.isArray(raw.measurementsHistory) ? raw.measurementsHistory.slice(0, 120) : [],
+        dietData: raw.dietData && typeof raw.dietData === 'object' ? raw.dietData : null
+      };
+    }
+
+    function prepareImportBackupFile(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (file.size > 5 * 1024 * 1024) {
+        showToast('Arquivo de backup excede 5 MB.', null, 'error');
+        e.target.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}'));
+          const safeUser = sanitizeImportedUser(parsed?.user);
+          if (!safeUser) {
+            showToast('Arquivo de backup inválido ou corrompido.', null, 'error');
+            return;
+          }
+          const db = getUsersDB();
+          const exists = Boolean(db[safeUser.email]);
+          pendingBackupPayload = { safeUser, exists };
+
+          document.getElementById('bkp-modal-desc').textContent = exists
+            ? `Já existe uma conta local para "${safeUser.email}". Deseja sobrescrever os dados existentes (${safeUser.routines.length} hábitos e ${safeUser.conversations.length} conversas)?`
+            : `Restaurar conta "${safeUser.email}" com ${safeUser.routines.length} hábitos e ${safeUser.conversations.length} conversas neste navegador?`;
+
+          document.getElementById('bkp-password-box').classList.toggle('hidden', !exists);
+          document.getElementById('bkp-new-password-box').classList.toggle('hidden', exists);
+          document.getElementById('bkp-verify-password').value = '';
+          document.getElementById('bkp-new-password').value = '';
+          document.getElementById('bkp-new-password-confirm').value = '';
+          openAnimatedModal('backup-confirm-modal');
+        } catch {
+          showToast('Não foi possível ler o JSON do backup.', null, 'error');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    }
+
+    function closeBackupConfirmModal() {
+      pendingBackupPayload = null;
+      closeAnimatedModal('backup-confirm-modal');
+    }
+
+    async function confirmAndApplyBackup() {
+      if (!pendingBackupPayload) return;
+      const { safeUser, exists } = pendingBackupPayload;
+      const db = getUsersDB();
+
+      if (exists) {
+        const existingUser = db[safeUser.email];
+        if (existingUser.passwordHash) {
+          const pwd = document.getElementById('bkp-verify-password').value;
+          const ok = await verifyUserPassword(existingUser, pwd);
+          if (!ok) {
+            showToast('Senha incorreta. Restauração cancelada.', null, 'error');
+            return;
+          }
+          safeUser.passwordSalt = existingUser.passwordSalt || null;
+          safeUser.pbkdf2Iterations = existingUser.pbkdf2Iterations || null;
+          safeUser.passwordHash = existingUser.passwordHash;
+        }
+      } else {
+        const newPwd = document.getElementById('bkp-new-password').value;
+        const confirmPwd = document.getElementById('bkp-new-password-confirm').value;
+        if (!checkPasswordStrength(newPwd)) {
+          showToast('Crie uma senha forte (mín. 8 caracteres, maiúscula, número e símbolo).', null, 'warning');
+          return;
+        }
+        if (newPwd !== confirmPwd) {
+          showToast('As senhas digitadas não coincidem.', null, 'warning');
+          return;
+        }
+        const salt = generateRandomSaltHex(16);
+        safeUser.passwordSalt = salt;
+        safeUser.pbkdf2Iterations = PBKDF2_ITERATIONS;
+        safeUser.passwordHash = await derivePbkdf2Hex(newPwd, salt, PBKDF2_ITERATIONS);
+      }
+
+      db[safeUser.email] = safeUser;
+      saveUsersDB(db);
+      setActiveSession(safeUser.email);
+      closeBackupConfirmModal();
+      enterApp();
+      showToast('Backup validado e restaurado com segurança!', null, 'success');
+    }
+
+    function openDeleteAccountModal(ev = null) {
+      document.getElementById('del-acc-password').value = '';
+      openAnimatedModal('delete-account-modal', ev);
+    }
+
+    function closeDeleteAccountModal() {
+      closeAnimatedModal('delete-account-modal');
+    }
+
+    async function confirmDeleteCurrentAccount(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      const email = getActiveSessionEmail();
+      if (!user || !email) return;
+
+      const pwdInput = document.getElementById('del-acc-password').value;
+      if (user.passwordHash) {
+        const ok = await verifyUserPassword(user, pwdInput);
+        if (!ok) {
+          showToast('Senha incorreta. Exclusão cancelada.', null, 'error');
+          return;
+        }
+      } else if (pwdInput.trim().toUpperCase() !== 'EXCLUIR') {
+        showToast('Digite EXCLUIR para confirmar a exclusão.', null, 'warning');
+        return;
+      }
+
+      const db = getUsersDB();
+      delete db[email];
+      saveUsersDB(db);
+      closeDeleteAccountModal();
+      await handleLogout();
+      showToast('Conta e dados locais excluídos permanentemente (LGPD Art. 18).', null, 'success');
+    }
+
+    // =========================================================================
+    // 8. NAVEGAÇÃO, CHECKLIST, MODO "DIA DIFÍCIL" E ROTINA VISUAL TEA/TDAH
+    // =========================================================================
+    function enterApp() {
+      stopShowcaseAutoplay();
+      const user = getCurrentUser();
+      if (!user) {
+        goToLanding();
+        return;
+      }
+
+      document.getElementById('landing-screen').classList.add('hidden');
+      document.getElementById('auth-screen').classList.add('hidden');
+      document.getElementById('app-screen').classList.remove('hidden');
+
+      const initial = (user.name || 'U').charAt(0).toUpperCase();
+      document.getElementById('sidebar-avatar-initial').textContent = initial;
+      const mobileAvatar = document.getElementById('mobile-header-avatar');
+      if (mobileAvatar) mobileAvatar.textContent = initial;
+      document.getElementById('sidebar-user-name').textContent = user.name;
+      document.getElementById('sidebar-user-email').textContent = user.email;
+      document.getElementById('hero-user-name').textContent = user.name.split(' ')[0];
+      document.getElementById('active-date-picker').value = activeDateStr;
+
+      if (user.conversations.length > 0 && !activeConversationId) {
+        activeConversationId = user.conversations[0].id;
+      }
+
+      updateEngineStatusIndicator();
+      renderConversationList();
+      renderActiveConversation();
+      renderDailyChecklist();
+      renderProjectsView();
+      renderRoutineManager();
+      renderSpecialistPlans();
+      refreshAnalyticsViews();
+      checkHardDaySuggestion();
+      renderFinanceUI();
+      switchMainView('chat');
+
+      if (!user.tutorialSeen) {
+        setTimeout(() => openTutorial(), 450);
+      }
+    }
+
+    function toggleMainSidebar() {
+      const sb = document.getElementById('main-sidebar');
+      isSidebarCollapsed = !isSidebarCollapsed;
+      if (isSidebarCollapsed) {
+        sb.classList.remove('w-60');
+        sb.classList.add('w-16');
+        sb.querySelectorAll('.sidebar-label').forEach(el => el.classList.add('hidden'));
+      } else {
+        sb.classList.remove('w-16');
+        sb.classList.add('w-60');
+        sb.querySelectorAll('.sidebar-label').forEach(el => el.classList.remove('hidden'));
+      }
+    }
+
+    function toggleHistoryColumn(forceState = null) {
+      const col = document.getElementById('chat-history-column');
+      const btn = document.getElementById('reopen-history-btn');
+      const willOpen = forceState !== null ? forceState : !col.classList.contains('is-open');
+      col.classList.toggle('is-open', willOpen);
+      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+    }
+
+    function toggleChecklistDrawer(forceState = null) {
+      const drawer = document.getElementById('quick-daily-checklist-bar');
+      const btn = document.getElementById('toggle-checklist-btn');
+      const willOpen = forceState !== null ? forceState : drawer.classList.contains('hidden');
+      drawer.classList.toggle('hidden', !willOpen);
+      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+    }
+
+    function switchMainView(viewName, originEvent = null) {
+      ['chat', 'projetos', 'rotina', 'faturas', 'painel', 'relatorios'].forEach(v => {
+        const el = document.getElementById(`view-${v}`);
+        if (el) el.classList.toggle('hidden', v !== viewName);
+      });
+
+      const activeBtn = originEvent?.currentTarget;
+      document.querySelectorAll('.nav-main-btn').forEach(btn => {
+        if (btn.dataset.view === viewName) {
+          btn.classList.add('active');
+          btn.setAttribute('aria-current', 'page');
+          btn.style.backgroundColor = 'var(--accent-soft)';
+          btn.style.color = 'var(--accent)';
+        } else {
+          btn.classList.remove('active');
+          btn.removeAttribute('aria-current');
+          btn.style.backgroundColor = 'transparent';
+          btn.style.color = 'var(--text-secondary)';
+        }
+      });
+
+      const topLabel = document.getElementById('topbar-view-title');
+      if (topLabel) {
+        const titles = {
+          chat: '',
+          projetos: 'Projetos',
+          rotina: 'Agenda de Rotina',
+          faturas: 'Faturas do Cartão',
+          painel: 'Painel de Produtividade',
+          relatorios: 'Relatórios Analíticos'
+        };
+        topLabel.textContent = titles[viewName] || '';
+        if (activeBtn && !prefs.calmMode && titles[viewName]) {
+          animateSharedElementFlip(activeBtn, topLabel);
+        }
+      }
+
+      if (viewName === 'faturas') renderFinanceUI();
+      if (viewName === 'painel' || viewName === 'relatorios') {
+        refreshAnalyticsViews();
+      }
+      if (viewName === 'rotina') {
+        renderRoutineManager();
+        renderSpecialistPlans();
+      }
+      if (viewName === 'projetos') {
+        renderProjectsView();
+      }
+    }
+
+    function handleDateChange(newDateStr) {
+      if (!newDateStr) return;
+      activeDateStr = newDateStr;
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+      checkHardDaySuggestion();
+    }
+
+    function getScheduledRoutinesForDate(user, isoStr) {
+      const wd = getWeekdayIndex(isoStr);
+      const list = user.routines.filter(r => {
+        const days = Array.isArray(r.daysOfWeek) && r.daysOfWeek.length ? r.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+        return days.includes(wd);
+      });
+      if (isHardDayModeActive && isoStr === getLocalDateISO() && list.length > 2) {
+        return list.slice(0, 2);
+      }
+      return list;
+    }
+
+    function getCompletionStatsForDate(user, isoStr) {
+      const scheduled = getScheduledRoutinesForDate(user, isoStr);
+      if (!scheduled.length) return { done: 0, total: 0, pct: 0, scheduled };
+      const log = user.logs[isoStr] || {};
+      const done = scheduled.filter(r => log[r.id]).length;
+      return { done, total: scheduled.length, pct: Math.round((done / scheduled.length) * 100), scheduled };
+    }
+
+    function checkHardDaySuggestion() {
+      const banner = document.getElementById('hard-day-banner');
+      if (!banner) return;
+      const user = getCurrentUser();
+      const todayIso = getLocalDateISO();
+      if (!user || user.routines.length < 3 || hardDayDismissedForDate === todayIso) {
+        banner.classList.add('hidden');
+        return;
+      }
+
+      const logKeys = Object.keys(user.logs).sort().slice(-3);
+      let lowDays = 0;
+      logKeys.forEach(d => {
+        const st = getCompletionStatsForDate(user, d);
+        if (st.total > 0 && st.pct <= 40) lowDays++;
+      });
+
+      const show = (lowDays >= 2) || isHardDayModeActive;
+      banner.classList.toggle('hidden', !show);
+      const btn = document.getElementById('toggle-hard-day-btn');
+      if (btn) {
+        btn.textContent = isHardDayModeActive
+          ? 'Voltar para rotina completa'
+          : 'Ativar rotina mínima (2 tarefas)';
+      }
+    }
+
+    function toggleHardDayMode() {
+      isHardDayModeActive = !isHardDayModeActive;
+      checkHardDaySuggestion();
+      renderDailyChecklist();
+      showToast(isHardDayModeActive
+        ? 'Modo "Dia Difícil" ativado: foque apenas nas 2 prioridades de hoje.'
+        : 'Rotina completa restaurada.', null, 'info');
+    }
+
+    function dismissHardDayBanner() {
+      hardDayDismissedForDate = getLocalDateISO();
+      document.getElementById('hard-day-banner')?.classList.add('hidden');
+    }
+
+    function renderDailyChecklist() {
+      const user = getCurrentUser();
+      if (!user) return;
+
+      document.getElementById('checklist-date-label').textContent = formatDisplayDate(activeDateStr);
+      document.getElementById('checklist-weekday-label').textContent = getWeekdayName(activeDateStr);
+      const container = document.getElementById('quick-checklist-items');
+      const badge = document.getElementById('checklist-progress-badge');
+      const dot = document.getElementById('checklist-status-dot');
+
+      const { pct, scheduled } = getCompletionStatsForDate(user, activeDateStr);
+      badge.textContent = `${pct}%`;
+      if (dot) {
+        dot.className = `w-2 h-2 rounded-full transition-colors ${pct === 100 && scheduled.length ? 'bg-emerald-500' : pct > 0 ? 'bg-amber-500' : 'bg-violet-600'}`;
+      }
+
+      if (!scheduled.length) {
+        container.innerHTML = `<span class="text-xs italic" style="color: var(--text-secondary);">Nenhum hábito programado para ${getWeekdayName(activeDateStr)}. Adicione em Agenda de Rotina.</span>`;
+        return;
+      }
+
+      const dayLog = user.logs[activeDateStr] || {};
+      container.innerHTML = scheduled.map(r => {
+        const checked = !!dayLog[r.id];
+        return `
+          <button type="button" onclick="toggleRoutineCheck('${r.id}')" aria-pressed="${checked}" class="min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-medium border flex items-center gap-2 transition ${
+            checked ? 'bg-emerald-700 text-white border-emerald-700' : 'hover:border-violet-500'
+          }" style="${checked ? '' : 'background-color: var(--bg-input); border-color: var(--border-color);'}">
+            <span>${checked ? '✓' : '○'}</span>
+            <span>${escapeHtml(r.title)}</span>
+            <span class="opacity-70">(${escapeHtml(r.time)})</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function toggleRoutineCheck(routineId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      if (!user.logs[activeDateStr]) user.logs[activeDateStr] = {};
+      user.logs[activeDateStr][routineId] = !user.logs[activeDateStr][routineId];
+      saveCurrentUser(user);
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+      checkHardDaySuggestion();
+      pulseChangeAwareness('toggle-checklist-btn');
+    }
+
+    // ROTINA VISUAL PASSO A PASSO PARA TEA / TDAH
+    let visualStepIndex = 0;
+    let visualTimerInterval = null;
+    let visualTimerSecondsLeft = 900;
+
+    function guessPictogramForTask(title) {
+      const t = normalizeText(title);
+      if (t.includes('agua') || t.includes('hidrat')) return '💧';
+      if (t.includes('estud') || t.includes('ler') || t.includes('livr') || t.includes('java') || t.includes('codigo')) return '📚';
+      if (t.includes('academ') || t.includes('trein') || t.includes('corr') || t.includes('caminh')) return '🏋️';
+      if (t.includes('dorm') || t.includes('sono') || t.includes('descans')) return '🌙';
+      if (t.includes('com') || t.includes('almoc') || t.includes('jantar') || t.includes('cafe')) return '🍽️';
+      if (t.includes('trabalh') || t.includes('reuni')) return '💻';
+      return '⭐';
+    }
+
+    function toggleVisualRoutineModal(ev = null) {
+      visualStepIndex = 0;
+      resetVisualTimer(15);
+      renderVisualRoutineStage();
+      openAnimatedModal('visual-routine-modal', ev);
+    }
+
+    function closeVisualRoutineModal() {
+      stopVisualTimer();
+      closeAnimatedModal('visual-routine-modal');
+    }
+
+    function renderVisualRoutineStage() {
+      const user = getCurrentUser();
+      const stage = document.getElementById('visual-routine-stage');
+      if (!user || !stage) return;
+
+      const { scheduled } = getCompletionStatsForDate(user, activeDateStr);
+      if (!scheduled.length) {
+        stage.innerHTML = `<p class="text-sm py-8" style="color: var(--text-secondary);">Você ainda não tem atividades agendadas para hoje. Adicione hábitos na aba <strong>Agenda de Rotina</strong>.</p>`;
+        return;
+      }
+
+      if (visualStepIndex >= scheduled.length) visualStepIndex = 0;
+      const item = scheduled[visualStepIndex];
+      const dayLog = user.logs[activeDateStr] || {};
+      const done = !!dayLog[item.id];
+      const mm = String(Math.floor(visualTimerSecondsLeft / 60)).padStart(2, '0');
+      const ss = String(visualTimerSecondsLeft % 60).padStart(2, '0');
+
+      stage.innerHTML = `
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold" style="background-color: var(--accent-soft); color: var(--accent);">
+          Passo ${visualStepIndex + 1} de ${scheduled.length}
+        </div>
+        <div class="p-6 rounded-3xl border space-y-3" style="background-color: var(--bg-input); border-color: var(--border-color);">
+          <div class="text-6xl leading-none" aria-hidden="true">${guessPictogramForTask(item.title)}</div>
+          <h4 class="text-2xl font-bold">${escapeHtml(item.title)}</h4>
+          <p class="text-sm opacity-80">Horário previsto: <strong>${escapeHtml(item.time)}</strong></p>
+          <p id="vr-timer-display" class="font-mono text-4xl font-extrabold text-violet-600 pt-2">${mm}:${ss}</p>
+          <div class="flex flex-wrap justify-center gap-2 pt-1">
+            <button type="button" onclick="resetVisualTimer(5)" class="min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold" style="border-color: var(--border-color);">5 min</button>
+            <button type="button" onclick="resetVisualTimer(15)" class="min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold" style="border-color: var(--border-color);">15 min</button>
+            <button type="button" onclick="resetVisualTimer(25)" class="min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold" style="border-color: var(--border-color);">25 min</button>
+            <button type="button" id="vr-start-btn" onclick="toggleVisualTimerRun()" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-violet-700 text-white text-xs font-bold">${visualTimerInterval ? 'Pausar' : 'Iniciar Foco'}</button>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button type="button" onclick="stepVisualRoutine(-1)" class="min-h-[40px] px-4 py-2 rounded-xl border text-xs font-semibold" style="border-color: var(--border-color);">← Anterior</button>
+          <button type="button" onclick="completeCurrentVisualStep('${item.id}')" class="primary-action-btn flex-1 min-h-[40px] px-4 py-2 rounded-xl ${done ? 'bg-emerald-700' : 'bg-violet-700'} text-white text-xs font-bold">
+            ${done ? '✓ Concluído! Ir para o próximo' : 'Marcar como Concluído ✓'}
+          </button>
+          <button type="button" onclick="stepVisualRoutine(1)" class="min-h-[40px] px-4 py-2 rounded-xl border text-xs font-semibold" style="border-color: var(--border-color);">Próximo →</button>
+        </div>
+      `;
+    }
+
+    function stepVisualRoutine(delta) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const { scheduled } = getCompletionStatsForDate(user, activeDateStr);
+      if (!scheduled.length) return;
+      visualStepIndex = (visualStepIndex + delta + scheduled.length) % scheduled.length;
+      renderVisualRoutineStage();
+    }
+
+    function completeCurrentVisualStep(routineId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      if (!user.logs[activeDateStr]) user.logs[activeDateStr] = {};
+      user.logs[activeDateStr][routineId] = true;
+      saveCurrentUser(user);
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+      stopVisualTimer();
+      stepVisualRoutine(1);
+      showToast('Passo concluído! Muito bem!', null, 'success');
+    }
+
+    function resetVisualTimer(minutes) {
+      stopVisualTimer();
+      visualTimerSecondsLeft = minutes * 60;
+      const el = document.getElementById('vr-timer-display');
+      if (el) {
+        const mm = String(Math.floor(visualTimerSecondsLeft / 60)).padStart(2, '0');
+        el.textContent = `${mm}:00`;
+      }
+    }
+
+    function stopVisualTimer() {
+      if (visualTimerInterval) {
+        clearInterval(visualTimerInterval);
+        visualTimerInterval = null;
+      }
+    }
+
+    function toggleVisualTimerRun() {
+      if (visualTimerInterval) {
+        stopVisualTimer();
+        renderVisualRoutineStage();
+        return;
+      }
+      visualTimerInterval = setInterval(() => {
+        if (visualTimerSecondsLeft > 0) {
+          visualTimerSecondsLeft--;
+          const mm = String(Math.floor(visualTimerSecondsLeft / 60)).padStart(2, '0');
+          const ss = String(visualTimerSecondsLeft % 60).padStart(2, '0');
+          const el = document.getElementById('vr-timer-display');
+          if (el) el.textContent = `${mm}:${ss}`;
+        } else {
+          stopVisualTimer();
+          showToast('Tempo de foco concluído! Faça uma pequena pausa.', null, 'success');
+          speakIfEnabled('Tempo de foco concluído.');
+          renderVisualRoutineStage();
+        }
+      }, 1000);
+      renderVisualRoutineStage();
+    }
+
+    // =========================================================================
+    // 9. COMPOSITOR, MENU "+", ANEXOS REAIS (PDF.js / Mammoth.js) E PROJETOS
+    // =========================================================================
+    function syncComposerPlacement(hasMessages) {
+      const form = document.getElementById('nexus-composer-form');
+      const homeSlot = document.getElementById('composer-home-slot');
+      const bottomSlot = document.getElementById('composer-bottom-slot');
+      if (!form || !homeSlot || !bottomSlot) return;
+      const target = hasMessages ? bottomSlot : homeSlot;
+      if (form.parentElement !== target) {
+        target.appendChild(form);
+      }
+    }
+
+    function toggleComposerPlusMenu(e) {
+      e.stopPropagation();
+      const menu = document.getElementById('composer-plus-menu');
+      const btn = document.getElementById('composer-plus-btn');
+      const willOpen = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !willOpen);
+      btn.setAttribute('aria-expanded', String(willOpen));
+      if (!willOpen) {
+        document.getElementById('composer-project-submenu').classList.add('hidden');
+      } else {
+        renderComposerProjectSubmenu();
+      }
+    }
+
+    function toggleProjectSubmenu(e) {
+      e.stopPropagation();
+      const sub = document.getElementById('composer-project-submenu');
+      sub.classList.toggle('hidden');
+      renderComposerProjectSubmenu();
+    }
+
+    function closeAllComposerMenus() {
+      document.getElementById('composer-plus-menu')?.classList.add('hidden');
+      document.getElementById('composer-project-submenu')?.classList.add('hidden');
+      document.getElementById('composer-plus-btn')?.setAttribute('aria-expanded', 'false');
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#composer-plus-menu') && !e.target.closest('#composer-plus-btn')) {
+        closeAllComposerMenus();
+      }
+      if (!e.target.closest('#gemini-settings-popover') && !e.target.closest('#gemini-gear-btn')) {
+        closeGeminiSettingsPopover();
+      }
+      if (!e.target.closest('#landing-dropdown-wrapper')) {
+        closeLandingDropdown();
+      }
+    });
+
+    function renderComposerProjectSubmenu() {
+      const user = getCurrentUser();
+      const list = document.getElementById('composer-project-list');
+      if (!user || !list) return;
+      if (!user.projects.length) {
+        list.innerHTML = `<p class="px-2 py-1 text-xs opacity-70">Nenhum projeto criado ainda.</p>`;
+        return;
+      }
+      list.innerHTML = user.projects.map(p => `
+        <button type="button" onclick="attachProjectToChat('${p.id}')" class="w-full min-h-[34px] px-2.5 py-1.5 rounded-lg text-xs text-left hover:opacity-80 flex items-center justify-between gap-2">
+          <span class="truncate">${escapeHtml(p.name)}</span>
+          ${activeProjectId === p.id ? '<span class="text-emerald-600 font-bold">✓</span>' : ''}
+        </button>
+      `).join('');
+    }
+
+    function triggerFileUpload() {
+      closeAllComposerMenus();
+      document.getElementById('hidden-chat-file-input').click();
+    }
+
+    async function extractRealFileContent(file) {
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      const isTextExt = ['txt', 'md', 'csv', 'json', 'js', 'ts', 'py', 'html', 'css', 'xml', 'sql', 'java', 'c', 'cpp'].includes(ext);
+
+      if (ext === 'pdf' && window.pdfjsLib) {
+        const buffer = await file.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+        const maxPages = Math.min(pdf.numPages, 40);
+        let fullText = '';
+        for (let i = 1; i <= maxPages; i++) {
+          const page = await pdf.getPage(i);
+          const content = await page.getTextContent();
+          const pageStr = content.items.map(it => it.str).join(' ');
+          fullText += `\n--- Página ${i} ---\n${pageStr}\n`;
+        }
+        return { text: fullText.trim(), mode: `PDF (${pdf.numPages} págs)` };
+      }
+
+      if (ext === 'docx' && window.mammoth) {
+        const buffer = await file.arrayBuffer();
+        const result = await window.mammoth.extractRawText({ arrayBuffer: buffer });
+        return { text: (result.value || '').trim(), mode: 'DOCX (Word)' };
+      }
+
+      if (isTextExt || file.type.startsWith('text/')) {
+        const txt = await file.text();
+        return { text: txt.trim(), mode: `Texto (${ext.toUpperCase() || 'TXT'})` };
+      }
+
+      return {
+        text: '',
+        mode: `Arquivo binário (${ext.toUpperCase() || file.type || 'desconhecido'})`
+      };
+    }
+
+    async function handleChatFileSelected(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const sizeKB = Math.max(1, Math.round(file.size / 1024));
+      showToast(`Lendo "${file.name}"...`, null, 'info');
+
+      try {
+        const { text, mode } = await extractRealFileContent(file);
+        pendingAttachment = {
+          name: file.name,
+          sizeKB,
+          type: mode,
+          isScreenshot: false,
+          extractedText: text.slice(0, 120000)
+        };
+        if (text) {
+          lastAnalyzedDoc = { name: file.name, type: mode, text: text.slice(0, 120000) };
+        }
+        renderAttachmentPreview();
+        showToast(text ? `Texto extraído de "${file.name}"!` : `Anexo "${file.name}" pronto.`, null, text ? 'success' : 'warning');
+      } catch {
+        pendingAttachment = {
+          name: file.name,
+          sizeKB,
+          type: 'Arquivo',
+          isScreenshot: false,
+          extractedText: ''
+        };
+        renderAttachmentPreview();
+        showToast('Não foi possível extrair texto automático deste arquivo.', null, 'warning');
+      }
+      e.target.value = '';
+    }
+
+    function openDocViewerModal() {
+      const doc = lastAnalyzedDoc || (pendingAttachment?.extractedText ? { name: pendingAttachment.name, type: pendingAttachment.type, text: pendingAttachment.extractedText } : null);
+      if (!doc || !doc.text) return;
+      document.getElementById('doc-viewer-title').textContent = `📄 ${doc.name}`;
+      document.getElementById('doc-viewer-meta').textContent = `${doc.type} • ${doc.text.length.toLocaleString('pt-BR')} caracteres extraídos`;
+      document.getElementById('doc-viewer-body').textContent = doc.text;
+      openAnimatedModal('doc-viewer-modal');
+    }
+
+    function closeDocViewerModal() {
+      closeAnimatedModal('doc-viewer-modal');
+    }
+
+    async function captureScreenForChat() {
+      closeAllComposerMenus();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+        showToast('Captura de tela não suportada neste navegador.', null, 'warning');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        const track = stream.getVideoTracks()[0];
+        const settings = track.getSettings();
+        track.stop();
+        pendingAttachment = {
+          name: `Captura-${new Date().toLocaleTimeString('pt-BR').replace(/:/g, '-')}.png`,
+          sizeKB: Math.round(((settings.width || 1280) * (settings.height || 720)) / 4096),
+          type: 'image/png',
+          isScreenshot: true,
+          extractedText: ''
+        };
+        renderAttachmentPreview();
+        showToast('Captura anexada à conversa!', null, 'success');
+      } catch {
+        showToast('Captura de tela cancelada.', null, 'info');
+      }
+    }
+
+    function renderAttachmentPreview() {
+      const box = document.getElementById('composer-attachment-preview');
+      if (!pendingAttachment) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.classList.remove('hidden');
+      const hasTxt = Boolean(pendingAttachment.extractedText && pendingAttachment.extractedText.length > 0);
+      box.innerHTML = `
+        <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium ux-arc-enter" style="background-color: var(--accent-soft); border-color: var(--border-color); color: var(--accent);">
+          <span>${pendingAttachment.isScreenshot ? '📸' : '📄'}</span>
+          <span class="max-w-[180px] truncate">${escapeHtml(pendingAttachment.name)}</span>
+          <span class="opacity-70">(${pendingAttachment.sizeKB} KB)</span>
+          ${hasTxt ? `<button type="button" onclick="openDocViewerModal()" class="underline font-semibold ml-1">Ver texto</button>` : ''}
+          <button type="button" onclick="pendingAttachment=null; renderAttachmentPreview();" aria-label="Remover anexo" class="font-bold ml-1 hover:opacity-70">✕</button>
+        </div>
+      `;
+    }
+
+    function openProjectModal(ev = null) {
+      document.getElementById('proj-name-input').value = '';
+      document.getElementById('proj-instructions-input').value = '';
+      openAnimatedModal('project-modal', ev);
+    }
+
+    function closeProjectModal() {
+      closeAnimatedModal('project-modal');
+    }
+
+    function saveNewProject(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+      const name = document.getElementById('proj-name-input').value.trim().slice(0, 80);
+      const instructions = document.getElementById('proj-instructions-input').value.trim().slice(0, 1000);
+      if (!name) return;
+
+      const proj = { id: 'proj_' + Date.now(), name, instructions, createdAt: new Date().toISOString() };
+      user.projects.unshift(proj);
+      saveCurrentUser(user);
+      closeProjectModal();
+      renderProjectsView();
+      attachProjectToChat(proj.id);
+      showToast(`Projeto "${name}" criado!`, null, 'success');
+    }
+
+    function attachProjectToChat(projectId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const proj = user.projects.find(p => p.id === projectId);
+      if (!proj) return;
+      activeProjectId = projectId;
+      document.getElementById('active-project-banner').classList.remove('hidden');
+      document.getElementById('active-project-name').textContent = proj.name;
+      document.getElementById('active-project-desc').textContent = proj.instructions;
+      closeAllComposerMenus();
+      switchMainView('chat');
+      showToast(`Projeto "${proj.name}" vinculado ao chat.`, null, 'info');
+    }
+
+    function clearActiveProject() {
+      activeProjectId = null;
+      document.getElementById('active-project-banner').classList.add('hidden');
+    }
+
+    function renderProjectsView() {
+      const user = getCurrentUser();
+      const grid = document.getElementById('projects-grid');
+      if (!user || !grid) return;
+
+      if (!user.projects.length) {
+        grid.innerHTML = `
+          <div class="col-span-full ux-common-region p-8 text-center space-y-2 border-dashed">
+            <p class="text-sm font-semibold">Nenhum projeto criado ainda</p>
+            <p class="text-xs" style="color: var(--text-secondary);">Crie pastas com diretrizes específicas para o Nexus contextualizar respostas no Google Gemini.</p>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = user.projects.map((p, i) => `
+        <div class="ux-common-region ux-volume-card ux-stagger-item p-5 flex flex-col justify-between gap-3" style="--stagger-idx: ${i};">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <h3 class="text-sm font-bold">${escapeHtml(p.name)}</h3>
+              <button type="button" onclick="deleteProject('${p.id}')" aria-label="Excluir projeto ${escapeHtml(p.name)}" class="min-w-[32px] min-h-[32px] text-xs opacity-60 hover:text-red-600">Excluir</button>
+            </div>
+            <p class="text-xs mt-1.5 leading-relaxed" style="color: var(--text-secondary);">${escapeHtml(p.instructions)}</p>
+          </div>
+          <button type="button" onclick="attachProjectToChat('${p.id}')" class="w-full min-h-[38px] py-2 rounded-xl text-xs font-semibold hover:opacity-85" style="background-color: var(--accent-soft); color: var(--accent);">
+            Abrir no Chat →
+          </button>
+        </div>
+      `).join('');
+    }
+
+    function deleteProject(id) {
+      const user = getCurrentUser();
+      if (!user) return;
+      user.projects = user.projects.filter(p => p.id !== id);
+      if (activeProjectId === id) clearActiveProject();
+      saveCurrentUser(user);
+      renderProjectsView();
+      showToast('Projeto removido.', null, 'info');
+    }
+
+    // =========================================================================
+    // 10. AGENDA DE ROTINA, LEMBRETES NA ABA E EXPORTAÇÃO .ICS
+    // =========================================================================
+    function addMinutesToTimeStr(timeStr, addMin = 30) {
+      const [h, m] = (timeStr || '08:00').split(':').map(Number);
+      const total = (h * 60 + m + addMin) % (24 * 60);
+      return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    }
+
+    function addDaysToTimeStr(timeStr, endTimeStr) {
+      if (endTimeStr && /^\d{2}:\d{2}$/.test(endTimeStr)) {
+        const [sh, sm] = timeStr.split(':').map(Number);
+        const [eh, em] = endTimeStr.split(':').map(Number);
+        if (eh * 60 + em > sh * 60 + sm) return endTimeStr;
+      }
+      return addMinutesToTimeStr(timeStr, 30);
+    }
+
+    function quickAddRoutine(title, time, daysOfWeek) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const exists = user.routines.some(r => normalizeText(r.title) === normalizeText(title));
+      if (exists) {
+        showToast(`"${title}" já está na sua rotina.`, null, 'info');
+        return;
+      }
+      user.routines.push({ id: 'rot_' + Date.now() + '_' + Math.floor(Math.random() * 1000), title, time, endTime: '', daysOfWeek });
+      user.routines.sort((a, b) => a.time.localeCompare(b.time));
+      saveCurrentUser(user);
+      renderRoutineManager();
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+      pulseChangeAwareness('toggle-checklist-btn');
+      showToast(`"${title}" adicionado à rotina!`, null, 'success');
+    }
+      function formatTimeMask(input) {
+    let digits = input.value.replace(/\D/g, '').slice(0, 4);
+    if (digits.length >= 3) {
+      input.value = digits.slice(0, 2) + ':' + digits.slice(2);
+    } else {
+      input.value = digits;
+    }
+  }
+
+    function addRoutineItem(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+      const titleInput = document.getElementById('routine-title-input');
+      const timeInput = document.getElementById('routine-time-input');
+      const endTimeInput = document.getElementById('routine-endtime-input');
+      const title = titleInput.value.trim().slice(0, 120);
+      const time = timeInput.value || '08:00';
+      const endTime = endTimeInput.value || '';
+      const selectedDays = Array.from(document.querySelectorAll('#new-routine-days input:checked')).map(cb => Number(cb.value));
+      const category = document.getElementById('routine-category-input')?.value || 'Geral';
+
+      if (!title) return;
+      if (!selectedDays.length) {
+        showToast('Selecione pelo menos 1 dia da semana.', null, 'warning');
+        return;
+      }
+          const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!timeRegex.test(time.trim())) {
+      showToast('Digite um horário de início válido (ex: 08:30).', null, 'warning');
+      return;
+    }
+    if (endTime.trim() && !timeRegex.test(endTime.trim())) {
+      showToast('Digite um horário de término válido (ex: 09:30).', null, 'warning');
+      return;
+    }
+
+      if (endTime) {
+        const [sh, sm] = time.split(':').map(Number);
+        const [eh, em] = endTime.split(':').map(Number);
+        if (eh * 60 + em <= sh * 60 + sm) {
+          showToast('O horário de término deve ser posterior ao horário de início.', null, 'warning');
+          return;
+        }
+      }
+
+      user.routines.push({ id: 'rot_' + Date.now(), title, time, endTime, daysOfWeek: selectedDays, category });
+      user.routines.sort((a, b) => a.time.localeCompare(b.time));
+      saveCurrentUser(user);
+      titleInput.value = '';
+      endTimeInput.value = '';
+      renderRoutineManager();
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+      pulseChangeAwareness('toggle-checklist-btn');
+      showToast(`Atividade "${title}" adicionada!`, null, 'success');
+    }
+
+      function editRoutineItem(id) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const item = user.routines.find(r => r.id === id);
+      if (!item) return;
+
+      document.getElementById('edit-routine-id').value = item.id;
+      document.getElementById('edit-routine-title').value = item.title;
+      document.getElementById('edit-routine-time').value = item.time;
+      document.getElementById('edit-routine-endtime').value = item.endTime || '';
+      const catEl = document.getElementById('edit-routine-category');
+      if (catEl) catEl.value = item.category || 'Geral';
+
+      const activeDays = Array.isArray(item.daysOfWeek) && item.daysOfWeek.length
+        ? item.daysOfWeek
+        : [0, 1, 2, 3, 4, 5, 6];
+
+      document.querySelectorAll('#edit-routine-days input[type="checkbox"]').forEach(cb => {
+        cb.checked = activeDays.includes(Number(cb.value));
+      });
+
+      openAnimatedModal('edit-routine-modal');
+    }
+
+    function closeEditRoutineModal() {
+      closeAnimatedModal('edit-routine-modal');
+    }
+
+    function selectEditRoutinePresetDays(daysArray) {
+      document.querySelectorAll('#edit-routine-days input[type="checkbox"]').forEach(cb => {
+        cb.checked = daysArray.includes(Number(cb.value));
+      });
+    }
+
+    function saveEditedRoutineItem(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+
+      const id = document.getElementById('edit-routine-id').value;
+      const item = user.routines.find(r => r.id === id);
+      if (!item) return;
+
+      const cleanTitle = document.getElementById('edit-routine-title').value.trim().slice(0, 120);
+      const cleanTime = document.getElementById('edit-routine-time').value.trim();
+      const cleanEnd = document.getElementById('edit-routine-endtime').value.trim();
+      const selectedDays = Array.from(document.querySelectorAll('#edit-routine-days input:checked')).map(cb => Number(cb.value));
+
+      if (!cleanTitle) {
+        showToast('O nome da atividade não pode ficar vazio.', null, 'warning');
+        return;
+      }
+      if (!selectedDays.length) {
+        showToast('Selecione pelo menos 1 dia da semana.', null, 'warning');
+        return;
+      }
+
+      const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+      if (!timeRegex.test(cleanTime)) {
+        showToast('Digite um horário de início válido (ex: 08:30).', null, 'warning');
+        return;
+      }
+      if (cleanEnd) {
+        if (!timeRegex.test(cleanEnd)) {
+          showToast('Digite um horário de término válido (ex: 09:30).', null, 'warning');
+          return;
+        }
+        const [sh, sm] = cleanTime.split(':').map(Number);
+        const [eh, em] = cleanEnd.split(':').map(Number);
+        if (eh * 60 + em <= sh * 60 + sm) {
+          showToast('O horário de término deve ser posterior ao início.', null, 'warning');
+          return;
+        }
+      }
+
+      item.title = cleanTitle;
+      item.time = cleanTime;
+      item.endTime = cleanEnd;
+      item.daysOfWeek = selectedDays;
+      item.category = document.getElementById('edit-routine-category')?.value || 'Geral';
+
+      user.routines.sort((a, b) => a.time.localeCompare(b.time));
+      saveCurrentUser(user);
+      closeEditRoutineModal();
+      renderRoutineManager();
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+      showToast(`"${cleanTitle}" atualizado com sucesso!`, null, 'success');
+    }
+
+    function getNextValidDateCompact(daysOfWeek) {
+      const validDays = Array.isArray(daysOfWeek) && daysOfWeek.length ? daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+      const cursor = new Date();
+      for (let i = 0; i < 7; i++) {
+        if (validDays.includes(cursor.getDay())) {
+          return getLocalDateISO(cursor).replace(/-/g, '');
+        }
+        cursor.setDate(cursor.getDate() + 1);
+      }
+      return getLocalDateISO(new Date()).replace(/-/g, '');
+    }
+
+    function removeRoutineItem(id) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const removedItem = user.routines.find(r => r.id === id);
+      if (!removedItem) return;
+
+      if (!confirm(`Deseja remover "${removedItem.title}" da sua rotina?`)) return;
+
+      const removedLogs = {};
+      Object.keys(user.logs).forEach(dateKey => {
+        if (user.logs[dateKey] && id in user.logs[dateKey]) {
+          removedLogs[dateKey] = user.logs[dateKey][id];
+          delete user.logs[dateKey][id];
+        }
+      });
+
+      user.routines = user.routines.filter(r => r.id !== id);
+      saveCurrentUser(user);
+      renderRoutineManager();
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+
+      showToast(`"${removedItem.title}" removido.`, () => {
+        const u = getCurrentUser();
+        if (!u) return;
+        u.routines.push(removedItem);
+        u.routines.sort((a, b) => a.time.localeCompare(b.time));
+        Object.entries(removedLogs).forEach(([d, val]) => {
+          if (!u.logs[d]) u.logs[d] = {};
+          u.logs[d][id] = val;
+        });
+        saveCurrentUser(u);
+        renderRoutineManager();
+        renderDailyChecklist();
+        refreshAnalyticsViews();
+        showToast(`"${removedItem.title}" restaurado!`, null, 'success');
+      }, 'info');
+    }
+
+       let activeRoutineCategoryFilter = 'Todas';
+
+    function setRoutineCategoryFilter(category) {
+      activeRoutineCategoryFilter = category;
+      renderRoutineManager();
+    }
+
+        function toggleRoutineLog(routineId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const today = getLocalDateISO();
+      if (!user.logs[today] || Array.isArray(user.logs[today])) user.logs[today] = {};
+      user.logs[today][routineId] = !user.logs[today][routineId];
+      saveCurrentUser(user);
+      renderDailyChecklist();
+      renderRoutineManager();
+      refreshAnalyticsViews();
+      checkHardDaySuggestion();
+    }
+
+        function renderRoutineManager() {
+      const user = getCurrentUser();
+      const box = document.getElementById('routine-list-container');
+      const onboardingBox = document.getElementById('routine-onboarding-box');
+      const countBadge = document.getElementById('routine-active-count');
+      if (!user || !box) return;
+
+      if (onboardingBox) {
+        onboardingBox.classList.toggle('hidden', user.routines.length > 0);
+      }
+
+      const todayISO = getLocalDateISO(new Date());
+      const todayDow = new Date().getDay();
+      const dayLogObj = user.logs[todayISO] || {};
+      const doneSet = new Set(Array.isArray(dayLogObj) ? dayLogObj : Object.keys(dayLogObj).filter(k => dayLogObj[k]));
+
+
+      // Extrai categorias usadas para mostrar filtro discreto apenas se houver mais de 1 categoria
+      const usedCategories = Array.from(new Set(user.routines.map(r => r.category || 'Geral')));
+      const showCategoryFilters = usedCategories.length > 1 || activeRoutineCategoryFilter !== 'Todas';
+
+      const filteredRoutines = activeRoutineCategoryFilter === 'Todas'
+        ? user.routines
+        : user.routines.filter(r => (r.category || 'Geral') === activeRoutineCategoryFilter);
+
+      if (countBadge) {
+        countBadge.textContent = `${user.routines.length} ${user.routines.length === 1 ? 'ativo' : 'ativos'}`;
+      }
+
+      const filterBarHtml = showCategoryFilters ? `
+        <div class="flex flex-wrap items-center gap-1.5 pb-2">
+          ${['Todas', ...usedCategories].map(cat => {
+            const isSelected = activeRoutineCategoryFilter === cat;
+            return `<button type="button" onclick="setRoutineCategoryFilter('${escapeHtml(cat)}')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${isSelected ? 'bg-[#10B981] text-[#0F1115]' : 'bg-[#1A1D24] border border-[#2A2F3A] text-[#94A3B8] hover:text-[#F8FAFC]'}">${escapeHtml(cat)}</button>`;
+          }).join('')}
+        </div>
+      ` : '';
+
+      if (!filteredRoutines.length) {
+        box.innerHTML = filterBarHtml + `
+          <div class="rounded-2xl border border-dashed border-[#2A2F3A] bg-[#14171D]/50 p-6 text-center space-y-1.5">
+            <p class="text-xs font-semibold text-[#94A3B8]">Nenhum hábito encontrado nesta visualização.</p>
+            <p class="text-[11px] text-[#64748B]">Clique em "+ Criar novo hábito" acima para adicionar uma atividade recorrente.</p>
+          </div>
+        `;
+        renderRoutineTimeline();
+        if (typeof renderInboxTasks === 'function') renderInboxTasks();
+        return;
+      }
+
+      const dayNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+      box.innerHTML = filterBarHtml + filteredRoutines.map(r => {
+        const days = Array.isArray(r.daysOfWeek) && r.daysOfWeek.length ? r.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+        const daysLabel = days.length === 7 ? 'Todos os dias' : days.map(d => dayNames[d]).join(', ');
+        const isScheduledToday = days.includes(todayDow);
+        const isDoneToday = doneSet.has(r.id);
+        const categoryLabel = r.category && r.category !== 'Geral' ? r.category : '';
+
+        return `
+          <div class="rounded-2xl border transition p-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3 ${isDoneToday ? 'border-[#10B981]/35 bg-[#14171D]/80' : 'border-[#2A2F3A] bg-[#14171D] hover:border-[#3A4150]'}">
+            <div class="flex items-center gap-3.5 min-w-0 flex-1">
+              ${isScheduledToday ? `
+                <button type="button" onclick="toggleRoutineLog('${r.id}')" title="${isDoneToday ? 'Desmarcar conclusão de hoje' : 'Marcar como concluído hoje'}" class="w-5 h-5 rounded-md border flex items-center justify-center text-xs font-bold shrink-0 transition ${isDoneToday ? 'bg-[#10B981] border-[#10B981] text-[#0F1115]' : 'border-[#64748B] hover:border-[#10B981] text-transparent'}">✓</button>
+              ` : `
+                <span class="w-5 h-5 rounded-md border border-[#2A2F3A] bg-[#1A1D24]/50 flex items-center justify-center text-[10px] text-[#64748B] shrink-0" title="Não agendado para hoje">•</span>
+              `}
+
+              <span class="px-2.5 py-1 rounded-lg bg-[#10B981]/10 border border-[#10B981]/25 text-xs font-mono font-bold text-[#34D399] shrink-0">
+                ${escapeHtml(r.time)}${r.endTime ? ` – ${escapeHtml(r.endTime)}` : ''}
+              </span>
+
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <p class="text-sm font-bold truncate ${isDoneToday ? 'line-through text-[#94A3B8]' : 'text-[#F8FAFC]'}">${escapeHtml(r.title)}</p>
+                  ${categoryLabel ? `<span class="px-2 py-0.5 rounded-md bg-[#1A1D24] border border-[#2A2F3A] text-[10px] font-medium text-[#94A3B8]">${escapeHtml(categoryLabel)}</span>` : ''}
+                </div>
+                <p class="text-[11px] text-[#64748B] mt-0.5">${escapeHtml(daysLabel)}</p>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="toggleHabitSubtasksPanel('${r.id}')" class="min-h-[34px] text-xs px-2.5 py-1 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-[#94A3B8] hover:text-[#34D399] font-medium">
+            Passos${Array.isArray(r.subtasks) && r.subtasks.length ? ` (${r.subtasks.filter(s => s.done).length}/${r.subtasks.length})` : ''}
+            </button>
+
+              <button type="button" onclick="openFocusTimer('${r.id}')" class="min-h-[34px] px-3 py-1.5 rounded-xl bg-[#10B981]/12 border border-[#10B981]/30 hover:bg-[#10B981]/20 text-xs font-bold text-[#34D399] flex items-center gap-1.5 transition">
+                <span>▶</span><span>Foco</span>
+              </button>
+              <button type="button" onclick="editRoutineItem('${r.id}')" class="min-h-[34px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:text-[#F8FAFC] text-xs font-semibold text-[#94A3B8] transition">Editar</button>
+              <button type="button" onclick="removeRoutineItem('${r.id}')" class="min-h-[34px] px-2.5 py-1.5 rounded-xl hover:bg-red-500/10 text-xs font-semibold text-red-400/90 hover:text-red-400 transition">Remover</button>
+            </div>
+            ${expandedHabitSubtasks[r.id] ? `
+  <div class="w-full mt-3 pt-3 border-t border-[#2A2F3A] space-y-2.5">
+    <div class="space-y-1.5">
+      ${(r.subtasks || []).length ? (r.subtasks || []).map(sub => `
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0F1115] border border-[#2A2F3A] text-xs">
+          <label class="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
+            <input type="checkbox" ${sub.done ? 'checked' : ''} onchange="toggleHabitSubtaskDone('${r.id}', '${sub.id}')" class="accent-[#10B981] rounded cursor-pointer" />
+            <span class="truncate ${sub.done ? 'line-through text-[#64748B]' : 'text-[#F8FAFC]'}">${escapeHtml(sub.title)}</span>
+          </label>
+          <button type="button" onclick="removeHabitSubtask('${r.id}', '${sub.id}')" aria-label="Remover passo" class="text-[#64748B] hover:text-red-400 px-1 text-xs">✕</button>
+        </div>
+      `).join('') : '<p class="text-[11px] text-[#64748B]">Quebre esta atividade em micro-passos fáceis de começar.</p>'}
+    </div>
+    <form onsubmit="addHabitSubtask(event, '${r.id}')" class="flex items-center gap-2">
+      <input id="subtask-input-${r.id}" type="text" maxlength="100" placeholder="Ex: 1. Revisar anotações..." class="flex-1 px-3 py-1.5 rounded-lg bg-[#0F1115] border border-[#2A2F3A] text-xs text-[#F8FAFC] placeholder:text-[#64748B] outline-none focus:border-[#10B981]" />
+      <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#10B981]/15 border border-[#10B981]/40 hover:bg-[#10B981]/25 text-xs font-bold text-[#34D399]">+ Passo</button>
+    </form>
+  </div>
+` : ''}
+
+          </div>
+        `;
+      }).join('');
+
+      renderRoutineTimeline();
+      if (typeof renderInboxTasks === 'function') renderInboxTasks();
+    }
+
+    function getNextValidDateCompact(daysOfWeek) {
+      const validDays = Array.isArray(daysOfWeek) && daysOfWeek.length ? daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+      const cursor = new Date();
+      for (let i = 0; i < 7; i++) {
+        if (validDays.includes(cursor.getDay())) {
+          return getLocalDateISO(cursor).replace(/-/g, '');
+        }
+        cursor.setDate(cursor.getDate() + 1);
+      }
+      return getLocalDateISO(new Date()).replace(/-/g, '');
+    }
+
+    function exportRoutineICS() {
+      const user = getCurrentUser();
+      if (!user || !user.routines.length) {
+        showToast('Adicione pelo menos 1 atividade na rotina antes de exportar.', null, 'warning');
+        return;
+      }
+      const nowCompact = getLocalDateISO(new Date()).replace(/-/g, '');
+      const lines = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Nexus//Rotina e Produtividade v4.1//PT-BR',
+        'CALSCALE:GREGORIAN'
+      ];
+
+      user.routines.forEach(r => {
+        const [hh, mm] = (r.time || '08:00').split(':');
+        const endStr = addDaysToTimeStr(r.time || '08:00', r.endTime);
+        const [eh, em] = endStr.split(':');
+        const validDays = r.daysOfWeek || [0, 1, 2, 3, 4, 5, 6];
+        const byDay = validDays.map(d => ICS_DAY_CODES[d]).join(',');
+        const startCompact = getNextValidDateCompact(validDays);
+
+        lines.push(
+          'BEGIN:VEVENT',
+          `UID:${r.id}@nexus.local`,
+          `DTSTAMP:${nowCompact}T090000Z`,
+          `DTSTART:${startCompact}T${hh}${mm}00`,
+          `DTEND:${startCompact}T${eh}${em}00`,
+          `RRULE:FREQ=WEEKLY;BYDAY=${byDay}`,
+          `SUMMARY:${r.title.replace(/[,;]/g, ' ')}`,
+          'END:VEVENT'
+        );
+      });
+      lines.push('END:VCALENDAR');
+
+      const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `nexus-rotina-${getLocalDateISO()}.ics`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Calendário .ics exportado no próximo dia válido!', null, 'success');
+    }
+
+
+    // =========================================================================
+    // 11. TREINO ADAPTADO À DOR & MOTOR NUTRICIONAL COM ALÉRGENOS
+    // =========================================================================
+    function openPersonalModal(ev = null) { openAnimatedModal('personal-modal', ev); }
+    function closePersonalModal() { closeAnimatedModal('personal-modal'); }
+    function openDietModal(ev = null) { openAnimatedModal('diet-modal', ev); }
+    function closeDietModal() { closeAnimatedModal('diet-modal'); }
+
+        function generateWorkoutPlan(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+      if (!document.getElementById('pt-health-consent').checked) {
+        showToast('Confirme o consentimento LGPD para continuar.', null, 'warning');
+        return;
+      }
+
+      const age = Number(document.getElementById('pt-age').value);
+      const weight = Number(document.getElementById('pt-weight').value);
+      const height = Number(document.getElementById('pt-height').value);
+      const days = Number(document.getElementById('pt-days').value);
+      const goal = document.getElementById('pt-goal').value;
+      const surgery = document.getElementById('pt-surgery').value.trim();
+      const pain = document.getElementById('pt-pain').value.trim();
+      const bp = document.getElementById('pt-bp').value;
+      const diabetes = document.getElementById('pt-diabetes').value;
+      const pregnant = document.getElementById('pt-pregnant').value;
+      const priority = document.getElementById('pt-priority').value.trim() || 'Equilíbrio geral';
+
+      const bmi = height > 0 ? +(weight / Math.pow(height / 100, 2)).toFixed(1) : 0;
+
+      // TRAVAS DE SEGURANÇA CLÍNICA (BLOQUEIO REAL)
+      const hardBlocks = [];
+      if (age < 18) hardBlocks.push('Menor de 18 anos: por segurança, o Nexus não gera fichas de treino para menores. Procure orientação presencial com profissional de Educação Física (CREF) e responsável.');
+      if (pregnant === 'Sim') hardBlocks.push('Gestante: treinos durante a gestação exigem avaliação obstétrica e acompanhamento presencial individualizado.');
+      if (bmi > 0 && bmi < 18.5) hardBlocks.push(`IMC baixo (${bmi} kg/m²): não geramos rotina de treino sem avaliação médica e nutricional prévia.`);
+
+      if (hardBlocks.length > 0) {
+        user.workoutPlan = {
+          blocked: true,
+          messages: hardBlocks,
+          createdAt: new Date().toISOString()
+        };
+        saveCurrentUser(user);
+        closePersonalModal();
+        renderSpecialistPlans();
+        showToast('Plano bloqueado por critérios de segurança clínica.', null, 'warning');
+        return;
+      }
+
+      const safetyWarnings = [];
+      if (diabetes === 'Sim') safetyWarnings.push('Diabetes: monitore a glicemia antes e após o treino e evite treinar em jejum prolongado.');
+      if (bp !== 'Não') safetyWarnings.push(`${bp}: controle a respiração, evite prender o ar (manobra de Valsalva) e reduza cargas máximas.`);
+
+      const painNorm = normalizeText(`${pain} ${surgery}`);
+      const hasKneeIssue = /joelh|patel|menisc|ligament|lca/.test(painNorm);
+      const hasBackIssue = /lomb|costas|coluna|herni|ciatic/.test(painNorm);
+      const hasShoulderIssue = /ombro|manguit|clavic/.test(painNorm);
+      const hasWristIssue = /punho|pulso|tendinit|carpo/.test(painNorm);
+
+      const legExercises = hasKneeIssue
+        ? ['Cadeira extensora isométrica / amplitude curta (3x12)', 'Elevação pélvica (4x12)', 'Mesa flexora (3x12)', 'Panturrilha sentada (4x15)']
+        : ['Agachamento livre ou hack (4x10)', 'Leg Press 45° (4x12)', 'Cadeira flexora (3x12)', 'Panturrilha em pé (4x15)'];
+
+      const pushExercises = hasShoulderIssue
+        ? ['Supino com halteres pegada neutra (4x10)', 'Crucifixo na máquina (3x12)', 'Tríceps corda (3x12)']
+        : ['Supino reto (4x10)', 'Desenvolvimento halteres (3x10)', 'Elevação lateral (3x15)', 'Tríceps pulley (3x12)'];
+
+      const pullExercises = hasBackIssue
+        ? ['Puxada alta frontal (4x10)', 'Remada baixa apoiada no peito (4x10)', 'Rosca alternada sentado (3x12)']
+        : ['Barra fixa ou puxada alta (4x10)', 'Remada curvada (4x10)', 'Face pull (3x15)', 'Rosca direta (3x12)'];
+
+      const split = [
+        { day: 'Treino A — Empurrar (Peito, Ombro, Tríceps)', exercises: pushExercises },
+        { day: 'Treino B — Puxar (Costas, Bíceps)', exercises: pullExercises },
+        { day: 'Treino C — Inferiores (Pernas & Glúteos)', exercises: legExercises }
+      ];
+      if (days >= 4) {
+        split.push({ day: 'Treino D — Core & Prioridade (' + priority + ')', exercises: ['Prancha isométrica (3x40s)', 'Abdominal supra controlado (3x15)', 'Cardio moderado (20–30 min)'] });
+      }
+
+      const measures = {
+        date: getLocalDateISO(),
+        weight,
+        height,
+        torax: Number(document.getElementById('m-torax').value) || null,
+        abdomen: Number(document.getElementById('m-abdomen').value) || null,
+        cintura: Number(document.getElementById('m-cintura').value) || null,
+        quadril: Number(document.getElementById('m-quadril').value) || null,
+        bracoE: Number(document.getElementById('m-braco-e').value) || null,
+        bracoD: Number(document.getElementById('m-braco-d').value) || null,
+        coxaD: Number(document.getElementById('m-coxa-d').value) || null,
+        coxaE: Number(document.getElementById('m-coxa-e').value) || null,
+        pantE: Number(document.getElementById('m-pant-e').value) || null,
+        pantD: Number(document.getElementById('m-pant-d').value) || null
+      };
+
+      user.workoutPlan = {
+        blocked: false,
+        goal,
+        days,
+        priority,
+        bmi,
+        conditions: { bp, diabetes, pain, surgery },
+        safetyWarnings,
+        adaptations: [
+          hasKneeIssue ? 'Adaptação para Joelho: substituídos agachamentos/leg press de alta compressão.' : null,
+          hasBackIssue ? 'Adaptação para Lombar: substituída remada curvada por apoio no peito.' : null,
+          hasShoulderIssue ? 'Adaptação para Ombro: pegada neutra priorizada no supino.' : null,
+          hasWristIssue ? 'Adaptação para Punho: use pegada neutra e evite hiperextensão.' : null
+        ].filter(Boolean),
+        split,
+        createdAt: new Date().toISOString()
+      };
+      user.measurementsHistory.push(measures);
+      saveCurrentUser(user);
+      closePersonalModal();
+      renderSpecialistPlans();
+      refreshAnalyticsViews();
+      showToast('Sugestão de treino gerada com filtros de segurança!', null, 'success');
+    }
+
+    function generateDietPlan(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+      if (!document.getElementById('nt-health-consent').checked) {
+        showToast('Confirme o consentimento LGPD para continuar.', null, 'warning');
+        return;
+      }
+
+      const age = Number(document.getElementById('nt-age').value);
+      const sex = document.getElementById('nt-sex').value;
+      const weight = Number(document.getElementById('nt-weight').value);
+      const height = Number(document.getElementById('nt-height').value);
+      const goal = document.getElementById('nt-goal').value;
+      const mealsCount = Number(document.getElementById('nt-meals-count').value);
+      const freq = document.getElementById('nt-ex-freq').value;
+      const pregnant = document.getElementById('nt-pregnant').value;
+      const edHistory = document.getElementById('nt-ed-history').value;
+      const freeAllergy = document.getElementById('nt-allergy').value.trim();
+      const existingPref = document.getElementById('nt-existing').value.trim();
+      const blockedAllergens = Array.from(document.querySelectorAll('#nt-structured-allergens input:checked')).map(cb => cb.value);
+
+      const bmi = height > 0 ? +(weight / Math.pow(height / 100, 2)).toFixed(1) : 0;
+
+      // TRAVAS DE SEGURANÇA NUTRICIONAL (BLOQUEIO REAL)
+      const dietBlocks = [];
+      if (edHistory === 'Sim') dietBlocks.push('Histórico de transtorno alimentar: por cuidado com sua saúde, o Nexus bloqueia metas calóricas e cardápios automatizados. Procure acompanhamento com nutricionista e psicólogo(a).');
+      if (age < 18) dietBlocks.push('Menor de 18 anos: planos alimentares na adolescência exigem acompanhamento presencial de nutricionista (CRN) e pediatra.');
+      if (pregnant === 'Sim') dietBlocks.push('Gestante ou Lactante: necessidades nutricionais nesta fase exigem prescrição individualizada de nutricionista/obstetra.');
+      if (bmi > 0 && bmi < 18.5) dietBlocks.push(`IMC baixo (${bmi} kg/m²): não geramos cardápio automatizado em quadro de baixo peso. Procure avaliação profissional.`);
+
+      if (dietBlocks.length > 0) {
+        user.dietData = {
+          warningOnly: true,
+          message: dietBlocks.join(' '),
+          createdAt: new Date().toISOString()
+        };
+        saveCurrentUser(user);
+        closeDietModal();
+        renderSpecialistPlans();
+        showToast('Plano alimentar bloqueado por segurança clínica.', null, 'warning');
+        return;
+      }
+
+      const bmr = sex === 'Masculino'
+        ? (10 * weight + 6.25 * height - 5 * age + 5)
+        : (10 * weight + 6.25 * height - 5 * age - 161);
+
+      const factor = freq.includes('6x') ? 1.725 : freq.includes('4 a 5') ? 1.55 : freq.includes('2 a 3') ? 1.375 : 1.2;
+      let targetKcal = Math.round(bmr * factor);
+      if (goal.includes('Emagrecimento')) targetKcal -= 400;
+      else if (goal.includes('Ganho')) targetKcal += 300;
+      targetKcal = Math.max(1200, targetKcal);
+
+      const isVegan = /vegano|vegana/.test(normalizeText(existingPref));
+      const isVeg = isVegan || /vegetarian/.test(normalizeText(existingPref));
+      const freeAllergyNorm = normalizeText(freeAllergy);
+
+      const isBlockedItem = (opt) => {
+        if (isVegan && opt.animal) return true;
+        if (isVeg && opt.meat) return true;
+        if ((opt.tags || []).some(t => blockedAllergens.includes(t))) return true;
+        if (freeAllergyNorm && normalizeText(opt.label).includes(freeAllergyNorm)) return true;
+        return false;
+      };
+
+      const pickFirstSafe = (options) => {
+        const found = options.find(opt => !isBlockedItem(opt));
+        return found ? found.label : 'Opção segura a definir com nutricionista (múltiplas restrições)';
+      };
+
+      const breakfastProtein = pickFirstSafe([
+        { label: 'Ovos mexidos (2 un)', animal: true, tags: ['ovo'] },
+        { label: 'Iogurte natural / proteico', animal: true, tags: ['leite'] },
+        { label: 'Tofu mexido temperado', animal: false, tags: ['soja'] },
+        { label: 'Pasta de grão-de-bico (homus)', animal: false, tags: [] }
+      ]);
+
+      const breakfastCarb = pickFirstSafe([
+        { label: 'Aveia em flocos sem glúten + banana', animal: false, tags: [] },
+        { label: 'Tapioca com chia', animal: false, tags: [] },
+        { label: 'Pão integral', animal: false, tags: ['gluten'] }
+      ]);
+
+      const mainProtein = pickFirstSafe([
+        { label: 'Peito de frango grelhado', animal: true, meat: true, tags: [] },
+        { label: 'Filé de peixe assado', animal: true, meat: true, tags: ['peixe'] },
+        { label: 'Patinho moído magro', animal: true, meat: true, tags: [] },
+        { label: 'Lentilha / Grão-de-bico cozido', animal: false, tags: [] }
+      ]);
+
+      const snackFat = pickFirstSafe([
+        { label: 'Semente de abóbora / girassol', animal: false, tags: [] },
+        { label: 'Abacate amassado', animal: false, tags: [] },
+        { label: 'Mix de castanhas', animal: false, tags: ['castanhas'] },
+        { label: 'Pasta de amendoim integral', animal: false, tags: ['amendoim'] }
+      ]);
+
+      const kcalPerMeal = Math.round(targetKcal / mealsCount);
+      const meals = [
+        { name: 'Café da Manhã', kcal: kcalPerMeal, items: `${breakfastProtein} + ${breakfastCarb}` },
+        { name: 'Almoço', kcal: kcalPerMeal, items: `${mainProtein} + Arroz e Feijão + Salada verde e azeite` },
+        { name: 'Jantar', kcal: kcalPerMeal, items: `${mainProtein} + Tubérculo (batata-doce ou mandioca) + Legumes` }
+      ];
+      if (mealsCount >= 4) meals.splice(2, 0, { name: 'Lanche da Tarde', kcal: kcalPerMeal, items: `Fruta da estação + ${snackFat}` });
+      if (mealsCount >= 5) meals.splice(1, 0, { name: 'Colação (Manhã)', kcal: kcalPerMeal, items: `Fruta fresca + ${breakfastCarb}` });
+      if (mealsCount >= 6) meals.push({ name: 'Ceia', kcal: kcalPerMeal, items: `Chá calmante sem açúcar + ${breakfastProtein}` });
+
+      user.dietData = {
+        warningOnly: false,
+        goal,
+        bmi,
+        targetKcal,
+        blockedAllergens,
+        freeAllergy,
+        meals,
+        createdAt: new Date().toISOString()
+      };
+      saveCurrentUser(user);
+      closeDietModal();
+      renderSpecialistPlans();
+      showToast(`Sugestão alimentar (~${targetKcal} kcal/dia) gerada com bloqueio de alérgenos!`, null, 'success');
+    }
+
+    function renderSpecialistPlans() {
+      const user = getCurrentUser();
+      const box = document.getElementById('specialist-plans-container');
+      if (!user || !box) return;
+      let html = '';
+
+            if (user.workoutPlan) {
+        const wp = user.workoutPlan;
+        if (wp.blocked) {
+          html += `
+            <div class="ux-common-region p-5 border-amber-400 bg-amber-50 text-amber-950 text-xs space-y-2">
+              <p class="font-bold">⚠️ Treino não gerado por segurança clínica</p>
+              ${wp.messages.map(m => `<p>• ${escapeHtml(m)}</p>`).join('')}
+              <button type="button" onclick="deleteWorkoutPlan()" class="underline font-semibold">Remover aviso</button>
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="ux-common-region p-5 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-sm font-bold text-emerald-700">🏋️ Sugestão de Treino (${escapeHtml(wp.goal)} • ${wp.days}x/sem)</h3>
+                <button type="button" onclick="deleteWorkoutPlan()" class="text-xs text-red-600 hover:underline">Remover</button>
+              </div>
+              ${wp.safetyWarnings?.length ? `<div class="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1">${wp.safetyWarnings.map(w => `<p>• ${escapeHtml(w)}</p>`).join('')}</div>` : ''}
+              ${wp.adaptations?.length ? `<div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs space-y-1">${wp.adaptations.map(a => `<p>✓ ${escapeHtml(a)}</p>`).join('')}</div>` : ''}
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                ${wp.split.map(s => `
+                  <div class="p-3 rounded-2xl border space-y-1.5" style="background-color: var(--bg-input); border-color: var(--border-color);">
+                    <p class="font-bold">${escapeHtml(s.day)}</p>
+                    <ul class="space-y-1 opacity-90">${s.exercises.map(ex => `<li>• ${escapeHtml(ex)}</li>`).join('')}</ul>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      if (user.dietData) {
+        const dd = user.dietData;
+        if (dd.warningOnly) {
+          html += `
+            <div class="ux-common-region p-5 border-amber-400 bg-amber-50 text-amber-950 text-xs space-y-2">
+              <p class="font-bold">⚠️ Orientação de Segurança Nutricional</p>
+              <p>${escapeHtml(dd.message)}</p>
+              <button type="button" onclick="deleteDietPlan()" class="underline font-semibold">Remover aviso</button>
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="ux-common-region p-5 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-amber-700">🥗 Sugestão Nutricional (~${dd.targetKcal} kcal/dia)</h3>
+                  <p class="text-[11px] opacity-75">${escapeHtml(dd.goal)}${dd.blockedAllergens?.length ? ` • Bloqueados: ${dd.blockedAllergens.join(', ')}` : ''}</p>
+                </div>
+                <button type="button" onclick="deleteDietPlan()" class="text-xs text-red-600 hover:underline">Remover</button>
+              </div>
+              ${dd.pregnantNotice ? `<p class="text-xs p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950">${escapeHtml(dd.pregnantNotice)}</p>` : ''}
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                ${dd.meals.map(m => `
+                  <div class="p-3 rounded-2xl border space-y-1" style="background-color: var(--bg-input); border-color: var(--border-color);">
+                    <div class="flex items-center justify-between font-bold">
+                      <span>${escapeHtml(m.name)}</span>
+                      <span class="text-amber-700">~${m.kcal} kcal</span>
+                    </div>
+                    <p class="opacity-85">${escapeHtml(m.items)}</p>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      box.innerHTML = html;
+    }
+
+    function deleteWorkoutPlan() {
+      const user = getCurrentUser();
+      if (!user) return;
+      user.workoutPlan = null;
+      saveCurrentUser(user);
+      renderSpecialistPlans();
+      showToast('Sugestão de treino removida.', null, 'info');
+    }
+
+    function deleteDietPlan() {
+      const user = getCurrentUser();
+      if (!user) return;
+      user.dietData = null;
+      saveCurrentUser(user);
+      renderSpecialistPlans();
+      showToast('Sugestão nutricional removida.', null, 'info');
+    }
+   
+    function setReportPeriod(periodValue) {
+      const selectEl = document.getElementById('report-period-select');
+      if (selectEl) selectEl.value = String(periodValue);
+
+      document.querySelectorAll('.report-period-btn').forEach(btn => {
+        const isSelected = btn.dataset.period === String(periodValue);
+        btn.className = isSelected
+          ? 'report-period-btn min-h-[36px] px-3.5 py-1.5 rounded-xl bg-[#10B981] text-[#0F1115] text-xs font-bold transition'
+          : 'report-period-btn min-h-[36px] px-3.5 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] text-xs font-semibold transition';
+      });
+
+      refreshAnalyticsViews();
+    }
+
+    function refreshAnalyticsViews() {
+      const user = getCurrentUser();
+      if (!user) return;
+         renderDeferredAndReviewsReport();
+
+      const todayStats = getCompletionStatsForDate(user, activeDateStr);
+      const logDates = Object.keys(user.logs).sort();
+      let sumPct = 0;
+      let validDays = 0;
+      let bestPct = -1;
+      let bestDate = '';
+
+      logDates.forEach(d => {
+        const st = getCompletionStatsForDate(user, d);
+        if (st.total > 0 && st.done > 0) {
+          sumPct += st.pct;
+          validDays++;
+          if (st.pct > bestPct) {
+            bestPct = st.pct;
+            bestDate = d;
+          }
+        }
+      });
+
+      const avgPct = validDays ? Math.round(sumPct / validDays) : 0;
+
+      // Calcula streak consecutivo até hoje
+      let streak = 0;
+      const cursor = parseLocalDate(getLocalDateISO());
+      for (let i = 0; i < 365; i++) {
+        const iso = getLocalDateISO(cursor);
+        const st = getCompletionStatsForDate(user, iso);
+        if (st.total > 0 && st.done > 0) {
+          streak++;
+        } else if (i > 0) {
+          break;
+        }
+        cursor.setDate(cursor.getDate() - 1);
+      }
+
+      document.getElementById('kpi-today').textContent = `${todayStats.pct}%`;
+      document.getElementById('kpi-week').textContent = `${avgPct}%`;
+      document.getElementById('kpi-days').textContent = String(validDays);
+      document.getElementById('kpi-streak').textContent = `${streak} ${streak === 1 ? 'dia' : 'dias'}`;
+      document.getElementById('kpi-best-day').textContent = bestPct >= 0 ? `${bestPct}%` : '—';
+      document.getElementById('kpi-best-date').textContent = bestDate ? formatDisplayDate(bestDate) : 'Nenhum registro';
+
+      const chartBox = document.getElementById('painel-empty-or-chart');
+      if (chartBox) {
+        if (!validDays) {
+          chartBox.innerHTML = `<div class="text-center py-6 space-y-2"><p class="text-sm font-bold">Seu painel está pronto e começa em 0%</p><p class="text-xs" style="color: var(--text-secondary);">Marque pelo menos 1 hábito no checklist de hoje para gerar seu primeiro gráfico real de evolução.</p></div>`;
+        } else {
+          const last7 = [];
+          const d = parseLocalDate(activeDateStr);
+          for (let i = 6; i >= 0; i--) {
+            const c = new Date(d);
+            c.setDate(d.getDate() - i);
+            const iso = getLocalDateISO(c);
+            const st = getCompletionStatsForDate(user, iso);
+            last7.push({ label: WEEKDAY_SHORT[c.getDay()], date: formatDisplayDate(iso).slice(0, 5), pct: st.pct });
+          }
+          chartBox.innerHTML = `
+            <h3 class="text-sm font-bold mb-4">Evolução nos últimos 7 dias</h3>
+            <div class="grid grid-cols-7 gap-2 items-end h-40">
+              ${last7.map(item => `
+                <div class="flex flex-col items-center gap-1.5 h-full justify-end">
+                  <span class="text-[11px] font-bold text-violet-600">${item.pct}%</span>
+                  <div class="w-full max-w-[36px] rounded-t-xl bg-violet-600/90 transition-all" style="height: ${Math.max(4, item.pct)}%;"></div>
+                  <span class="text-[10px] font-semibold opacity-75">${item.label}</span>
+                  <span class="text-[10px] opacity-55">${item.date}</span>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+      }
+
+      const physBox = document.getElementById('painel-physical-charts');
+      if (physBox) {
+        const hist = user.measurementsHistory || [];
+        if (hist.length > 0) {
+          const latest = hist[hist.length - 1];
+          physBox.innerHTML = `
+            <div class="ux-common-region p-5 space-y-2 text-xs">
+              <p class="font-bold text-sm">📏 Últimas Medidas (${formatDisplayDate(latest.date)})</p>
+              <p>Peso: <strong>${latest.weight} kg</strong> • Altura: <strong>${latest.height} cm</strong></p>
+              ${latest.cintura ? `<p>Cintura: ${latest.cintura} cm ${latest.quadril ? `• Quadril: ${latest.quadril} cm` : ''}</p>` : ''}
+            </div>
+            <div class="ux-common-region p-5 space-y-2 text-xs">
+              <p class="font-bold text-sm">📈 Registros Físicos Salvos</p>
+              <p>Total de avaliações registradas: <strong>${hist.length}</strong></p>
+              <p class="opacity-75">Adicione novas medidas pelo botão "Treino & Cargas" na Agenda de Rotina.</p>
+            </div>
+          `;
+        } else {
+          physBox.innerHTML = '';
+        }
+      }
+
+      const relBox = document.getElementById('relatorios-container');
+      const periodVal = document.getElementById('report-period-select')?.value || '7';
+      if (relBox) {
+        if (!user.routines.length) {
+          relBox.innerHTML = `<p class="text-xs text-center py-6" style="color: var(--text-secondary);">Cadastre hábitos na Agenda de Rotina para gerar relatórios analíticos.</p>`;
+        } else {
+          const daysLimit = periodVal === 'all' ? 365 : Number(periodVal);
+          const datesToScan = [];
+          const ref = parseLocalDate(activeDateStr);
+          for (let i = 0; i < daysLimit; i++) {
+            const c = new Date(ref);
+            c.setDate(ref.getDate() - i);
+            datesToScan.push(getLocalDateISO(c));
+          }
+
+          relBox.innerHTML = `
+            <h3 class="text-sm font-bold mb-4">Taxa individual por hábito (${periodVal === 'all' ? 'Histórico completo' : `Últimos ${periodVal} dias`})</h3>
+            <div class="space-y-3">
+              ${user.routines.map(r => {
+                let scheduledCount = 0;
+                let doneCount = 0;
+                datesToScan.forEach(iso => {
+                  const wd = getWeekdayIndex(iso);
+                  if ((r.daysOfWeek || [0,1,2,3,4,5,6]).includes(wd)) {
+                    scheduledCount++;
+                    if (user.logs[iso] && user.logs[iso][r.id]) doneCount++;
+                  }
+                });
+                const rate = scheduledCount ? Math.round((doneCount / scheduledCount) * 100) : 0;
+                return `
+                  <div class="space-y-1 text-xs">
+                    <div class="flex items-center justify-between font-semibold">
+                      <span>${escapeHtml(r.title)} (${escapeHtml(r.time)})</span>
+                      <span class="text-violet-600">${rate}% (${doneCount}/${scheduledCount})</span>
+                    </div>
+                    <div class="w-full h-2.5 rounded-full overflow-hidden" style="background-color: var(--bg-input);">
+                      <div class="h-full bg-violet-600 rounded-full transition-all" style="width: ${rate}%;"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        }
+      }
+    }
+
+    function copyNaturalWeeklySummary() {
+      const user = getCurrentUser();
+      if (!user) return;
+      const st = getCompletionStatsForDate(user, activeDateStr);
+      const summary = `Resumo Nexus (${formatDisplayDate(activeDateStr)})\nUsuário: ${user.name}\nProgresso do dia: ${st.pct}% (${st.done}/${st.total} hábitos concluídos)\nTotal de hábitos ativos: ${user.routines.length}`;
+      navigator.clipboard?.writeText(summary).then(() => {
+        showToast('Resumo semanal copiado para a área de transferência!', null, 'success');
+      }).catch(() => {
+        showToast('Não foi possível copiar automaticamente.', null, 'warning');
+      });
+    }
+
+    function openPdfShareConsentModal(ev = null) {
+      openAnimatedModal('pdf-consent-modal', ev);
+    }
+
+    function closePdfShareConsentModal() {
+      closeAnimatedModal('pdf-consent-modal');
+    }
+
+    function confirmAndPrintClinicalPdf(e) {
+      e.preventDefault();
+      if (!document.getElementById('pdf-lgpd-check').checked) return;
+      closePdfShareConsentModal();
+      switchMainView('relatorios');
+      setTimeout(() => window.print(), 250);
+    }
+
+    // =========================================================================
+    // 13. CHAT, GOOGLE GEMINI FUNCTION CALLING E GOVERNANÇA DE AÇÕES
+    // =========================================================================
+    function handleComposerKeydown(e) {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleSendMessage(e);
+      }
+    }
+
+    function sendQuickPrompt(text) {
+      const input = document.getElementById('chat-input');
+      if (!input) return;
+      input.value = text;
+      handleSendMessage(new Event('submit'));
+    }
+
+    function startNewChat() {
+      stopActiveChatGeneration();
+      activeConversationId = null;
+      pendingAttachment = null;
+      renderAttachmentPreview();
+      switchMainView('chat');
+      renderActiveConversation();
+    }
+
+    function openConversation(id) {
+      activeConversationId = id;
+      switchMainView('chat');
+      renderConversationList();
+      renderActiveConversation();
+    }
+
+    function renderConversationList() {
+      const user = getCurrentUser();
+      const box = document.getElementById('conversation-list');
+      if (!user || !box) return;
+      if (!user.conversations.length) {
+        box.innerHTML = `<p class="text-xs opacity-65 px-2 py-2">Nenhuma conversa salva ainda.</p>`;
+        return;
+      }
+      box.innerHTML = user.conversations.map(c => {
+        const active = c.id === activeConversationId;
+        return `
+          <button type="button" onclick="openConversation('${c.id}')" class="w-full min-h-[36px] text-left px-3 py-2 rounded-xl text-xs font-medium truncate transition ${
+            active ? 'bg-violet-600/15 text-violet-700 font-semibold' : 'hover:opacity-80'
+          }">
+            ${escapeHtml(c.title || 'Nova conversa')}
+          </button>
+        `;
+      }).join('');
+    }
+
+        function detectSafetyCrisis(text) {
+      const t = normalizeText(text).trim();
+      if (!t) return false;
+
+      // Ignora humor/viagem ou terceira pessoa explícita ("meu amigo quer...")
+      if (/morrendo de rir|indo pra praia|ir pra praia|viagem|ferias/.test(t)) return false;
+      if (/\b(meu amigo|minha amiga|um amigo|uma amiga|alguem)\b/.test(t) && !/\beu\b|\bme\b|\bmim\b/.test(t)) return false;
+
+      const patterns = [
+        /\bme matar\b/,
+        /\bsuicid/,
+        /acabar com (a )?minha vida/,
+        /tirar (a )?minha vida/,
+        /nao aguento mais viver/,
+        /nao quero mais viver/,
+        /auto.?mutil/,
+        /\bme cortar\b/,
+        /tomar todos os remedios/,
+        /overdose/,
+        /seria melhor sem mim/,
+        /mundo seria melhor sem mim/,
+        /ninguem sentiria minha falta/
+      ];
+      return patterns.some(rx => rx.test(t));
+    }
+
+    function renderActiveConversation() {
+      const user = getCurrentUser();
+      const hero = document.getElementById('chat-welcome-hero');
+      const box = document.getElementById('chat-messages-box');
+      if (!user || !hero || !box) return;
+
+      const conv = user.conversations.find(c => c.id === activeConversationId);
+      const hasMessages = Boolean(conv && conv.messages && conv.messages.length > 0);
+
+      hero.classList.toggle('hidden', hasMessages);
+      box.classList.toggle('hidden', !hasMessages);
+      syncComposerPlacement(hasMessages);
+
+      if (!hasMessages) {
+        box.innerHTML = '';
+        return;
+      }
+
+      box.innerHTML = conv.messages.map((m, idx) => {
+        if (m.role === 'user') {
+          return `
+            <div class="flex justify-end ux-arc-enter">
+              <div class="max-w-[85%] rounded-2xl rounded-tr-sm px-4 py-3 text-xs sm:text-sm bg-violet-700 text-white shadow-sm leading-relaxed">
+                ${m.attachmentName ? `<div class="mb-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/15 text-[11px] font-semibold">📄 ${escapeHtml(m.attachmentName)}</div><br>` : ''}
+                ${escapeHtml(m.content).replace(/\n/g, '<br>')}
+              </div>
+            </div>
+          `;
+        }
+
+        let proposalHtml = '';
+        if (m.proposedAction && m.proposedAction.status === 'pending') {
+          const pa = m.proposedAction;
+          proposalHtml = `
+            <div class="mt-3 p-3.5 rounded-2xl border border-violet-400/50 bg-violet-500/10 space-y-2.5 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold text-violet-700">🔐 AUTORIZAÇÃO NECESSÁRIA • ${escapeHtml(pa.tool)}</span>
+              </div>
+              <p class="leading-relaxed">${escapeHtml(pa.summary)}</p>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="authorizeProposedAgentAction('${conv.id}', ${idx})" class="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold">
+                  ✓ Autorizar ação
+                </button>
+                <button type="button" onclick="cancelProposedAgentAction('${conv.id}', ${idx})" class="min-h-[36px] px-3.5 py-1.5 rounded-xl border font-semibold hover:opacity-80" style="border-color: var(--border-color);">
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          `;
+        } else if (m.proposedAction && m.proposedAction.status === 'executed') {
+          proposalHtml = `<div class="mt-2.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 text-[11px] font-semibold">✓ Ação autorizada e executada com sucesso.</div>`;
+        } else if (m.proposedAction && m.proposedAction.status === 'cancelled') {
+          proposalHtml = `<div class="mt-2.5 px-3 py-1.5 rounded-xl bg-zinc-500/10 border border-zinc-400/40 text-[11px] opacity-80">Ação cancelada pelo usuário.</div>`;
+        }
+
+        const isCrisis = Boolean(m.isSafetyAlert);
+        return `
+          <div class="flex justify-start ux-arc-enter">
+            <div class="max-w-[90%] rounded-2xl rounded-tl-sm px-4 py-3 text-xs sm:text-sm border shadow-sm leading-relaxed ${isCrisis ? 'border-red-500 bg-red-50 text-red-950' : ''}" style="${isCrisis ? '' : 'background-color: var(--bg-card); border-color: var(--border-color);'}">
+              ${formatAssistantMarkdown(m.content)}
+              ${proposalHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function stopActiveChatGeneration() {
+      if (activeChatAbortController) {
+        activeChatAbortController.abort();
+        activeChatAbortController = null;
+      }
+      if (activeStreamTimer) {
+        clearInterval(activeStreamTimer);
+        activeStreamTimer = null;
+      }
+      if (activeStreamFinalizeFn) {
+        activeStreamFinalizeFn();
+        activeStreamFinalizeFn = null;
+      }
+      document.getElementById('chat-send-icon')?.classList.remove('hidden');
+      document.getElementById('chat-stop-icon')?.classList.add('hidden');
+    }
+
+    async function handleSendMessage(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      if (activeChatAbortController || activeStreamTimer) {
+        stopActiveChatGeneration();
+        return;
+      }
+
+      const input = document.getElementById('chat-input');
+      const text = (input.value || '').trim();
+      if (!text && !pendingAttachment) return;
+
+      const user = getCurrentUser();
+      if (!user) return;
+
+      let conv = user.conversations.find(c => c.id === activeConversationId);
+      if (!conv) {
+        conv = {
+          id: 'conv_' + Date.now(),
+          title: (text || pendingAttachment?.name || 'Nova conversa').slice(0, 42),
+          projectId: activeProjectId || null,
+          messages: [],
+          createdAt: new Date().toISOString()
+        };
+        user.conversations.unshift(conv);
+        activeConversationId = conv.id;
+      }
+
+      const attachedCopy = pendingAttachment ? { ...pendingAttachment } : null;
+      conv.messages.push({
+        role: 'user',
+        content: text || `Analise o anexo: ${attachedCopy?.name || 'arquivo'}`,
+        attachmentName: attachedCopy?.name || null,
+        timestamp: new Date().toISOString()
+      });
+
+      input.value = '';
+      pendingAttachment = null;
+      renderAttachmentPreview();
+      saveCurrentUser(user);
+      renderConversationList();
+      renderActiveConversation();
+
+      // Verificação imediata de segurança (CVV 188 / SAMU 192)
+      if (detectSafetyCrisis(text)) {
+        const crisisMsg = `**Você não precisa passar por isso sozinho(a).**\n\nSe estiver em sofrimento intenso ou risco imediato, procure ajuda gratuita e sigilosa agora:\n\n• **CVV (Centro de Valorização da Vida):** ligue **188** (24h, gratuito) ou acesse cvv.org.br\n• **SAMU (Emergência):** ligue **192**\n• **Corpo de Bombeiros:** ligue **193**\n\nPor favor, fale com alguém de confiança ou um profissional de saúde.`;
+        conv.messages.push({ role: 'assistant', content: crisisMsg, isSafetyAlert: true, timestamp: new Date().toISOString() });
+        saveCurrentUser(user);
+        renderActiveConversation();
+        speakIfEnabled('Você não está sozinho. Ligue 188 para o CVV ou 192 para o SAMU.');
+        return;
+      }
+
+      // Indicador visual de digitação (estilo Gemini)
+      const box = document.getElementById('chat-messages-box');
+      const typingEl = document.createElement('div');
+      typingEl.id = 'nexus-typing-indicator';
+      typingEl.className = 'flex justify-start ux-arc-enter';
+      typingEl.innerHTML = `<div class="rounded-2xl rounded-tl-sm px-4 py-3 border flex items-center gap-1.5" style="background-color: var(--bg-card); border-color: var(--border-color);"><span class="nexus-typing-dot"></span><span class="nexus-typing-dot"></span><span class="nexus-typing-dot"></span></div>`;
+      box.appendChild(typingEl);
+      box.scrollTop = box.scrollHeight;
+
+      document.getElementById('chat-send-icon')?.classList.add('hidden');
+      document.getElementById('chat-stop-icon')?.classList.remove('hidden');
+
+      const result = await requestNexusAssistantReply(user, conv, text, attachedCopy);
+      typingEl.remove();
+      document.getElementById('chat-send-icon')?.classList.remove('hidden');
+      document.getElementById('chat-stop-icon')?.classList.add('hidden');
+
+      conv.messages.push({
+        role: 'assistant',
+        content: result.reply,
+        proposedAction: result.proposedAction || null,
+        timestamp: new Date().toISOString()
+      });
+      saveCurrentUser(user);
+      renderActiveConversation();
+      speakIfEnabled(result.reply.replace(/[*`#]/g, ''));
+    }
+
+        async function requestNexusAssistantReply(user, conv, text, attachment) {
+      const st = getCompletionStatsForDate(user, activeDateStr);
+      const activeProj = conv.projectId ? user.projects.find(p => p.id === conv.projectId) : null;
+
+      const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      if (isHttpOrigin && backendConfig.chatEndpoint) {
+        try {
+          activeChatAbortController = new AbortController();
+          const routineSummary = (user.routines || [])
+            .map(r => `- ${r.time}${r.endTime ? `–${r.endTime}` : ''}: ${r.title}`)
+            .join('\n') || 'Nenhuma atividade cadastrada.';
+
+          const formattedMessages = conv.messages.slice(-16).map(m => ({
+            role: m.role === 'assistant' ? 'model' : 'user',
+            text: m.content
+          }));
+
+          const res = await fetch(backendConfig.chatEndpoint, {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(backendConfig.inviteCode ? { 'x-nexus-invite': backendConfig.inviteCode } : {}),
+              ...(user.csrfToken ? { 'x-csrf-token': user.csrfToken } : {})
+            },
+            signal: activeChatAbortController.signal,
+            body: JSON.stringify({
+              model: backendConfig.model || 'gemini-3.5-flash-lite',
+              messages: formattedMessages,
+              context: {
+                userName: user.name,
+                activeDate: activeDateStr,
+                completionPercentage: st.pct,
+                completedCount: st.done,
+                totalScheduled: st.total,
+                hardDayModeActive: isHardDayModeActive,
+                routineSummary,
+                activeProject: activeProj ? { name: activeProj.name, instructions: activeProj.instructions } : null,
+                documentContext: attachment?.extractedText
+                  ? { fileName: attachment.name, kind: attachment.type || 'documento', content: attachment.extractedText.slice(0, 15000) }
+                  : null,
+                attachmentNote: attachment && !attachment.extractedText ? `Anexo: ${attachment.name}` : null
+              }
+            })
+          });
+          activeChatAbortController = null;
+          if (res.ok) {
+            const data = await res.json();
+            let proposedAction = null;
+            if (data.toolCall && ALLOWED_AGENT_TOOLS.has(data.toolCall.name)) {
+              proposedAction = {
+                tool: data.toolCall.name,
+                args: data.toolCall.args || {},
+                summary: data.toolCall.summary || `Executar ${data.toolCall.name}`,
+                status: 'pending'
+              };
+            }
+            return { reply: data.reply || 'Pronto!', proposedAction };
+          }
+        } catch (_) {
+          activeChatAbortController = null;
+        }
+      }
+
+      // Motor inteligente local (fallback quando offline)
+      const q = normalizeText(text);
+
+      if (attachment?.extractedText) {
+        const preview = attachment.extractedText.slice(0, 600);
+        return {
+          reply: `Li o arquivo **${attachment.name}** (${attachment.type}, ${attachment.extractedText.length.toLocaleString('pt-BR')} caracteres extraídos).\n\n**Trecho inicial identificado:**\n\`${preview}...\`\n\nVocê pode clicar em **"Ver texto"** ao anexar ou me perguntar o que deseja resumir ou transformar em tarefas na sua rotina!`
+        };
+      }
+
+      if (/progresso|como estou|relatorio|resumo/.test(q)) {
+        return {
+          reply: `Olá, **${user.name}**! Em **${formatDisplayDate(activeDateStr)}** (${getWeekdayName(activeDateStr)}):\n\n• **Progresso de hoje:** ${st.pct}% (${st.done} de ${st.total} hábitos concluídos)\n• **Hábitos cadastrados:** ${user.routines.length}\n\n${st.total === 0 ? 'Adicione seu primeiro hábito na aba **Agenda de Rotina** ou me peça: *"Adicione ler 30 min às 21:00"*.' : 'Continue firme! Você pode abrir o **Passo a Passo** no topo para focar em uma tarefa por vez.'}`
+        };
+      }
+
+      if (/adicion|criar|colocar|incluir/.test(q) && q.length > 10) {
+        const timeMatch = text.match(/(\d{1,2}:\d{2})/);
+        const extractedTime = timeMatch ? timeMatch[1].padStart(5, '0') : '09:00';
+        const cleanTitle = text
+          .replace(/(adicion(e|ar)|cri(e|ar)|coloc(a|ar)|inclu(a|ir))/i, '')
+          .replace(/(\bàs\b|\bas\b)\s*\d{1,2}:\d{2}/i, '')
+          .replace(/(na minha rotina|ao meu checklist|todos os dias|de segunda a sexta)/i, '')
+          .trim()
+          .slice(0, 80) || 'Nova atividade';
+
+        return {
+          reply: `Entendi! Preparei a criação do hábito **"${cleanTitle}"** às **${extractedTime}** na sua agenda.\n\nPor segurança e governança, confirme a autorização no cartão abaixo:`,
+          proposedAction: {
+            tool: 'create_task',
+            args: { title: cleanTitle, time: extractedTime, daysOfWeek: [1, 2, 3, 4, 5] },
+            summary: `Criar hábito "${cleanTitle}" às ${extractedTime} (Seg–Sex)`,
+            status: 'pending'
+          }
+        };
+      }
+
+      return {
+        reply: `Estou conectado e pronto para te ajudar, **${user.name}**!\n\nAtualmente você tem **${user.routines.length}** hábito(s) cadastrado(s) e **${st.pct}%** concluído hoje.\n\nDicas do que você pode me pedir:\n• *"Como está meu progresso?"*\n• *"Adicione estudar inglês às 19:00"*\n• Ou clique no **+** para anexar um **PDF, DOCX ou TXT** para análise.`
+      };
+    }
+
+    function authorizeProposedAgentAction(convId, msgIdx) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const conv = user.conversations.find(c => c.id === convId);
+      const msg = conv?.messages?.[msgIdx];
+      if (!msg || !msg.proposedAction || msg.proposedAction.status !== 'pending') return;
+
+      const pa = msg.proposedAction;
+      if (!ALLOWED_AGENT_TOOLS.has(pa.tool)) return;
+
+      if (pa.tool === 'create_task' || pa.tool === 'register_habit') {
+        const title = String(pa.args.title || 'Nova tarefa').slice(0, 120);
+        const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(pa.args.time || '')) ? pa.args.time : '09:00';
+        const daysOfWeek = Array.isArray(pa.args.daysOfWeek) && pa.args.daysOfWeek.length ? pa.args.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+        user.routines.push({ id: 'rot_' + Date.now(), title, time, endTime: '', daysOfWeek });
+        user.routines.sort((a, b) => a.time.localeCompare(b.time));
+      }
+
+      pa.status = 'executed';
+      user.agentActionLogs.push({
+        tool: pa.tool,
+        summary: pa.summary,
+        status: 'Executado (Autorizado)',
+        timestamp: new Date().toISOString()
+      });
+      saveCurrentUser(user);
+      renderActiveConversation();
+      renderRoutineManager();
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+      showToast('Ação autorizada e aplicada à sua rotina!', null, 'success');
+    }
+
+    function cancelProposedAgentAction(convId, msgIdx) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const conv = user.conversations.find(c => c.id === convId);
+      const msg = conv?.messages?.[msgIdx];
+      if (!msg || !msg.proposedAction) return;
+      msg.proposedAction.status = 'cancelled';
+      user.agentActionLogs.push({
+        tool: msg.proposedAction.tool,
+        summary: msg.proposedAction.summary,
+        status: 'Cancelado pelo usuário',
+        timestamp: new Date().toISOString()
+      });
+      saveCurrentUser(user);
+      renderActiveConversation();
+      showToast('Ação cancelada.', null, 'info');
+    }
+
+    // =========================================================================
+    // 14. VOZ (DITADO SIMPLES, TTS E COMUNICAÇÃO BILATERAL)
+    // =========================================================================
+    let speechRecognitionInstance = null;
+    let isVoiceLiveActive = false;
+
+    function speakIfEnabled(text) {
+      if (!prefs.ttsEnabled && !isVoiceLiveActive) return;
+      if (!('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text.slice(0, 600));
+        utter.lang = 'pt-BR';
+        window.speechSynthesis.speak(utter);
+      } catch (_) {}
+    }
+
+    function startSingleVoiceDictation() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showToast('Reconhecimento de voz não suportado neste navegador.', null, 'warning');
+        return;
+      }
+      const rec = new SR();
+      rec.lang = 'pt-BR';
+      rec.interimResults = false;
+      const label = document.getElementById('mic-status-label');
+      if (label) { label.textContent = 'Ouvindo...'; label.classList.remove('hidden'); }
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || '';
+        const input = document.getElementById('chat-input');
+        if (input && transcript) {
+          input.value = (input.value ? input.value + ' ' : '') + transcript;
+        }
+      };
+      rec.onend = () => { if (label) label.classList.add('hidden'); };
+      rec.onerror = () => { if (label) label.classList.add('hidden'); };
+      rec.start();
+    }
+
+    function toggleNexusVoiceLive() {
+      if (isVoiceLiveActive) {
+        stopVoiceLiveSession();
+        return;
+      }
+      isVoiceLiveActive = true;
+      document.getElementById('nexus-voice-overlay')?.classList.remove('hidden');
+      restartVoiceListeningManually();
+    }
+
+    function restartVoiceListeningManually() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        showToast('Seu navegador não suporta ditado por voz ao vivo.', null, 'warning');
+        stopVoiceLiveSession();
+        return;
+      }
+      if (speechRecognitionInstance) {
+        try { speechRecognitionInstance.abort(); } catch (_) {}
+      }
+      const rec = new SR();
+      rec.lang = 'pt-BR';
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || '';
+        if (transcript) {
+          document.getElementById('chat-input').value = transcript;
+          handleSendMessage(new Event('submit'));
+        }
+      };
+      rec.start();
+      speechRecognitionInstance = rec;
+    }
+
+    function stopVoiceLiveSession() {
+      isVoiceLiveActive = false;
+      document.getElementById('nexus-voice-overlay')?.classList.add('hidden');
+      if (speechRecognitionInstance) {
+        try { speechRecognitionInstance.abort(); } catch (_) {}
+        speechRecognitionInstance = null;
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    }
+
+    // =========================================================================
+    // 15. PAINEL DE CONFIGURAÇÕES COMPLETO (CONTA, GEMINI, ACESSIBILIDADE, LGPD)
+    // =========================================================================
+    function openSettings(tab = 'conta', ev = null) {
+      switchSettingsTab(tab);
+      openAnimatedModal('settings-modal', ev);
+    }
+
+    function closeSettings() {
+      closeAnimatedModal('settings-modal');
+    }
+
+    function switchSettingsTab(tab) {
+      document.querySelectorAll('.settings-nav-btn').forEach(btn => {
+        const active = btn.dataset.stab === tab;
+        btn.classList.toggle('active', active);
+        btn.style.backgroundColor = active ? '#E2DDD3' : 'transparent';
+        btn.style.fontWeight = active ? '700' : '500';
+      });
+
+      const area = document.getElementById('settings-content-area');
+      const user = getCurrentUser();
+      if (!area) return;
+
+      if (tab === 'conta') {
+        area.innerHTML = `
+          <div class="space-y-5 text-xs">
+            <div>
+              <h3 class="font-editorial text-2xl font-semibold">Minha conta & LGPD</h3>
+              <p class="opacity-75 mt-0.5">Gerencie seus dados locais, backup criptografado e exclusão de conta.</p>
+            </div>
+            ${user ? `
+              <div class="settings-card p-5 rounded-2xl border bg-white space-y-2" style="border-color: #DFDBD2;">
+                <p><strong>Nome:</strong> ${escapeHtml(user.name)}</p>
+                <p><strong>E-mail:</strong> ${escapeHtml(user.email)}</p>
+                <p><strong>Hábitos ativos:</strong> ${user.routines.length} • <strong>Conversas:</strong> ${user.conversations.length}</p>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="exportUserBackupJSON()" class="min-h-[38px] px-4 py-2 rounded-xl bg-violet-700 text-white font-semibold">Exportar Backup (.json)</button>
+                <label class="min-h-[38px] px-4 py-2 rounded-xl border font-semibold cursor-pointer inline-flex items-center" style="border-color: #CFCBC0;">
+                  Importar Backup (.json)
+                  <input type="file" accept=".json,application/json" onchange="prepareImportBackupFile(event)" class="hidden" />
+                </label>
+                <button type="button" onclick="handleLogout()" class="min-h-[38px] px-4 py-2 rounded-xl border font-semibold" style="border-color: #CFCBC0;">Sair da conta</button>
+                <button type="button" onclick="openDeleteAccountModal(event)" class="min-h-[38px] px-4 py-2 rounded-xl bg-red-600 text-white font-semibold">Excluir conta (LGPD Art. 18)</button>
+              </div>
+            ` : `<p class="opacity-75">Faça login para visualizar os detalhes da sua conta.</p>`}
+          </div>
+        `;
+      } else if (tab === 'ia') {
+        area.innerHTML = `
+          <form onsubmit="saveGeminiSettingsForm(event)" class="space-y-5 text-xs">
+            <div>
+              <h3 class="font-editorial text-2xl font-semibold">Agente Gemini & Código de Convite</h3>
+              <p class="opacity-75 mt-0.5">Configure a rota do servidor seguro para Google Gemini Function Calling.</p>
+            </div>
+            <div class="settings-card p-5 rounded-2xl border bg-white space-y-3" style="border-color: #DFDBD2;">
+              <div>
+                <label class="font-semibold block mb-1" for="cfg-endpoint">Endpoint da API</label>
+                <input id="cfg-endpoint" type="text" value="${escapeHtml(backendConfig.chatEndpoint)}" class="w-full p-2.5 rounded-xl border bg-zinc-50" style="border-color: #CFCBC0;" />
+              </div>
+              <div>
+                <label class="font-semibold block mb-1" for="cfg-invite">Código de Convite (opcional)</label>
+                <input id="cfg-invite" type="password" value="${escapeHtml(backendConfig.inviteCode)}" placeholder="Deixe vazio se público" class="w-full p-2.5 rounded-xl border bg-zinc-50" style="border-color: #CFCBC0;" />
+              </div>
+              <div>
+                <label class="font-semibold block mb-1" for="cfg-model">Modelo Gemini</label>
+                <select id="cfg-model" class="w-full p-2.5 rounded-xl border bg-zinc-50" style="border-color: #CFCBC0;">
+                  <option value="gemini-2.5-flash" ${backendConfig.model === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash (Rápido & Recomendado)</option>
+                  <option value="gemini-2.5-pro" ${backendConfig.model === 'gemini-2.5-pro' ? 'selected' : ''}>gemini-2.5-pro (Raciocínio Profundo)</option>
+                </select>
+              </div>
+              <button type="submit" class="primary-action-btn min-h-[38px] px-5 py-2 rounded-xl bg-violet-700 text-white font-semibold">Salvar configurações</button>
+            </div>
+          </form>
+        `;
+      } else if (tab === 'acessibilidade') {
+        area.innerHTML = `
+          <div class="space-y-5 text-xs">
+            <div>
+              <h3 class="font-editorial text-2xl font-semibold">Acessibilidade Inclusiva</h3>
+              <p class="opacity-75 mt-0.5">Personalize conforto visual, leitura, voz e suporte em Libras.</p>
+            </div>
+            <div class="settings-card p-5 rounded-2xl border bg-white space-y-4" style="border-color: #DFDBD2;">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold">Paleta de cores</span>
+                <select onchange="prefs.palette=this.value; prefs.highContrast=false; savePrefs();" class="p-2 rounded-xl border bg-zinc-50" style="border-color: #CFCBC0;">
+                  <option value="padrao" ${prefs.palette==='padrao'?'selected':''}>Padrão Claro</option>
+                  <option value="escuro" ${prefs.palette==='escuro'?'selected':''}>Modo Escuro</option>
+                  <option value="suave" ${prefs.palette==='suave'?'selected':''}>Verde Suave</option>
+                  <option value="sepia" ${prefs.palette==='sepia'?'selected':''}>Sépia Calmo</option>
+                </select>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold">Tamanho da fonte (${Math.round(prefs.fontScale*100)}%)</span>
+                <input type="range" min="0.85" max="1.35" step="0.05" value="${prefs.fontScale}" oninput="prefs.fontScale=Number(this.value); savePrefs();" />
+              </div>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Alto Contraste (WCAG AAA)</span><input type="checkbox" ${prefs.highContrast?'checked':''} onchange="prefs.highContrast=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Fonte para Dislexia (Lexend)</span><input type="checkbox" ${prefs.dyslexiaFont?'checked':''} onchange="prefs.dyslexiaFont=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Régua de Leitura</span><input type="checkbox" ${prefs.readingRuler?'checked':''} onchange="prefs.readingRuler=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Máscara de Foco</span><input type="checkbox" ${prefs.readingMask?'checked':''} onchange="prefs.readingMask=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Modo Calmo (Sem animações)</span><input type="checkbox" ${prefs.calmMode?'checked':''} onchange="prefs.calmMode=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitura em voz alta automática (TTS)</span><input type="checkbox" ${prefs.ttsEnabled?'checked':''} onchange="prefs.ttsEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Tradutor VLibras (Libras)</span><input type="checkbox" ${prefs.vlibrasEnabled?'checked':''} onchange="prefs.vlibrasEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+            </div>
+          </div>
+        `;
+      } else if (tab === 'ajuda') {
+        area.innerHTML = `
+          <div class="space-y-4 text-xs">
+            <h3 class="font-editorial text-2xl font-semibold">Ajuda e Dicionário</h3>
+            <div class="settings-card p-5 rounded-2xl border bg-white space-y-2.5" style="border-color: #DFDBD2;">
+              <p><strong>Function Calling:</strong> Permite que o Google Gemini proponha ações reais na sua rotina com sua aprovação explícita.</p>
+              <p><strong>Streak (Sequência):</strong> Quantidade de dias consecutivos com pelo menos 1 hábito concluído.</p>
+              <p><strong>Modo Dia Difícil:</strong> Reduz o checklist do dia para apenas 2 tarefas essenciais em períodos de sobrecarga.</p>
+              <button type="button" onclick="closeSettings(); openTutorial();" class="mt-2 min-h-[38px] px-4 py-2 rounded-xl bg-violet-700 text-white font-semibold">Rever Tutorial Interativo</button>
+            </div>
+          </div>
+        `;
+      } else if (tab === 'privacidade') {
+        area.innerHTML = `
+          <div class="space-y-4 text-xs leading-relaxed">
+            <h3 class="font-editorial text-2xl font-semibold">Privacidade e Preferências</h3>
+            <div class="settings-card p-5 rounded-2xl border bg-white space-y-2" style="border-color: #DFDBD2;">
+              <p>O Nexus armazena suas preferências de acessibilidade, hábitos e histórico localmente no seu navegador (LocalStorage) e não vende nem compartilha seus dados com anunciantes.</p>
+              <p>Quando você utiliza o chat com o servidor ativo, apenas o contexto mínimo da mensagem é enviado para gerar a resposta.</p>
+            </div>
+          </div>
+        `;
+      } else {
+        area.innerHTML = `
+          <div class="space-y-4 text-xs leading-relaxed">
+            <h3 class="font-editorial text-2xl font-semibold">LGPD e Termos de Uso</h3>
+            <div class="settings-card p-5 rounded-2xl border bg-white space-y-2" style="border-color: #DFDBD2;">
+              <p><strong>Art. 11 (Dados Sensíveis):</strong> Informações de treino e nutrição são processadas exclusivamente mediante consentimento explícito e para fins educativos.</p>
+              <p><strong>Art. 18 (Direitos do Titular):</strong> Você pode exportar um backup completo ou excluir definitivamente sua conta na aba "Minha conta & LGPD".</p>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    function saveGeminiSettingsForm(e) {
+      e.preventDefault();
+      saveBackendConfig({
+        chatEndpoint: document.getElementById('cfg-endpoint').value.trim() || '/api/chat',
+        inviteCode: document.getElementById('cfg-invite').value.trim(),
+        model: document.getElementById('cfg-model').value
+      });
+      showToast('Configurações do Agente Gemini salvas!', null, 'success');
+    }
+
+    // =========================================================================
+    // 16. FATURAS DO CARTÃO (IMPLEMENTAÇÃO DO SEGUNDO ARQUIVO)
+    // =========================================================================
+    let financeData = loadFinanceData();
+
+    const KNOWN_BRANDS = [
+      {
+        key: 'netflix',
+        name: 'Netflix',
+        cat: 'Assinaturas',
+        bg: '#000000',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><path fill="#B1060F" d="M6 2h4v20H6z"/><path fill="#B1060F" d="M14 2h4v20h-4z"/><path fill="#E50914" d="M6 2h4l8 20h-4z"/></svg>`
+      },
+      {
+        key: 'spotify',
+        name: 'Spotify',
+        cat: 'Assinaturas',
+        bg: '#191414',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#1DB954"/><path fill="none" stroke="#191414" stroke-width="1.8" stroke-linecap="round" d="M7.2 9.4c3.3-1 6.9-.8 9.9.7M7.8 12.6c2.7-.8 5.7-.6 8.2.6M8.5 15.6c2.1-.6 4.4-.5 6.4.5"/></svg>`
+      },
+      {
+        key: 'prime',
+        name: 'Amazon Prime',
+        cat: 'Assinaturas',
+        bg: '#00A8E1',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="13" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="6.5">prime</text><path fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" d="M6.5 16c3.2 2 7.8 2 11 0"/><path fill="#FFFFFF" d="M16.8 15.2l1.8.4-.7 1.7z"/></svg>`
+      },
+      {
+        key: 'disney',
+        name: 'Disney+',
+        cat: 'Assinaturas',
+        bg: '#113CCF',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><path fill="none" stroke="#67E8F9" stroke-width="1.5" stroke-linecap="round" d="M4.5 12.5c3-4.8 10.2-6 14.5-2"/><path fill="#FFFFFF" d="M16 11.2h1.6V9.6h1.2v1.6h1.6v1.2h-1.6V14h-1.2v-1.6H16z"/><text x="9.5" y="16.5" text-anchor="middle" fill="#FFFFFF" font-family="Georgia, serif" font-weight="700" font-size="9">D</text></svg>`
+      },
+      {
+        key: 'youtube',
+        name: 'YouTube Premium',
+        cat: 'Assinaturas',
+        bg: '#FFFFFF',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="#FF0000"/><path fill="#FFFFFF" d="M10 9.2l5.2 2.8-5.2 2.8z"/></svg>`
+      },
+      {
+        key: 'ifood',
+        name: 'iFood',
+        cat: 'Restaurantes',
+        bg: '#EA1D2C',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="12.2" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="6.4">ifood</text><path fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" d="M7.5 15.2c2.5 1.8 6.5 1.8 9 0"/><path fill="#FFFFFF" d="M15.8 14.4l1.6.5-.6 1.5z"/></svg>`
+      },
+      {
+        key: 'uber',
+        name: 'Uber',
+        cat: 'Transporte',
+        bg: '#000000',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="14" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="700" font-size="6.8" letter-spacing="-0.2">Uber</text></svg>`
+      },
+      {
+        key: 'mercado',
+        name: 'Mercado',
+        cat: 'Mercado',
+        bg: '#10B981',
+        svg: `<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 12.2a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 2-1.5L22 7H6"/></svg>`
+      },
+      {
+        key: 'mercado livre',
+        aliases: ['mercadolivre', 'meli', 'ml'],
+        name: 'Mercado Livre',
+        cat: 'Outros',
+        bg: '#FFE600',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6.5" fill="none" stroke="#2D3277" stroke-width="1.8"/><text x="12" y="14.2" text-anchor="middle" fill="#2D3277" font-family="Arial, sans-serif" font-weight="800" font-size="6">ML</text></svg>`
+      },
+      {
+        key: 'amazon',
+        aliases: ['amzn'],
+        name: 'Amazon',
+        cat: 'Outros',
+        bg: '#232F3E',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="13.5" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="9">a</text><path fill="none" stroke="#FF9900" stroke-width="1.8" stroke-linecap="round" d="M6.5 16.5c3.2 2 7.8 2 11 0"/><path fill="#FF9900" d="M16.8 15.6l1.8.4-.7 1.7z"/></svg>`
+      },
+      {
+        key: 'shopee',
+        name: 'Shopee',
+        cat: 'Roupas',
+        bg: '#EE4D2D',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><path fill="none" stroke="#FFFFFF" stroke-width="1.6" d="M8.5 8.5a3.5 3.5 0 0 1 7 0"/><rect x="5.5" y="8.5" width="13" height="11" rx="2" fill="none" stroke="#FFFFFF" stroke-width="1.6"/><text x="12" y="16.8" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="8">S</text></svg>`
+      },
+      {
+        key: 'shein',
+        name: 'Shein',
+        cat: 'Roupas',
+        bg: '#000000',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="14.5" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="700" font-size="5.5" letter-spacing="0.5">SHEIN</text></svg>`
+      },
+      {
+        key: 'magalu',
+        aliases: ['magazine luiza'],
+        name: 'Magalu',
+        cat: 'Outros',
+        bg: '#0086FF',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="14.5" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="8">M</text><path fill="none" stroke="#FFE600" stroke-width="1.6" stroke-linecap="round" d="M6.5 17.2h11"/></svg>`
+      },
+      {
+        key: 'aliexpress',
+        aliases: ['ali express'],
+        name: 'AliExpress',
+        cat: 'Outros',
+        bg: '#FF4747',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="14.5" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="6.8">Ali</text></svg>`
+      },
+      {
+        key: 'hbo',
+        aliases: ['max', 'hbo max'],
+        name: 'Max / HBO',
+        cat: 'Assinaturas',
+        bg: '#002BE7',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="14.2" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="6.5">max</text></svg>`
+      },
+      {
+        key: 'globoplay',
+        aliases: ['globo'],
+        name: 'Globoplay',
+        cat: 'Assinaturas',
+        bg: '#FF3D00',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#FFFFFF" stroke-width="1.8"/><path fill="#FFFFFF" d="M10.5 9l4.5 3-4.5 3z"/></svg>`
+      },
+      {
+        key: 'apple',
+        aliases: ['icloud', 'app store', 'apple music', 'apple tv'],
+        name: 'Apple / iCloud',
+        cat: 'Assinaturas',
+        bg: '#18181B',
+        svg: `<svg viewBox="0 0 24 24" class="w-5 h-5" aria-hidden="true"><path fill="#FFFFFF" d="M16.4 12.6c0-2 1.6-3 1.7-3-.9-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7-1.3 0-2.6.8-3.3 2-1.4 2.4-.4 6 1 8 .7 1 1.5 2.1 2.5 2 1 0 1.4-.6 2.6-.6 1.2 0 1.5.6 2.6.6 1.1 0 1.8-1 2.4-2 .8-1.1 1.1-2.2 1.1-2.2 0-.1-2.1-.8-2.1-3.2zM14.5 6.8c.5-.7.9-1.6.8-2.6-.8 0-1.8.5-2.3 1.2-.5.6-.9 1.5-.8 2.5.9.1 1.8-.4 2.3-1.1z"/></svg>`
+      },
+      {
+        key: 'google',
+        aliases: ['google one', 'play store', 'google cloud'],
+        name: 'Google / One',
+        cat: 'Assinaturas',
+        bg: '#FFFFFF',
+        svg: `<svg viewBox="0 0 24 24" class="w-5 h-5" aria-hidden="true"><path fill="#4285F4" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4c-.2 1.2-.9 2.3-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3z"/><path fill="#34A853" d="M12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.9-1.8-5.7-4.2H3v2.6C4.6 19.7 8 22 12 22z"/><path fill="#FBBC05" d="M6.3 13.9c-.2-.6-.3-1.2-.3-1.9s.1-1.3.3-1.9V7.5H3C2.4 8.9 2 10.4 2 12s.4 3.1 1 4.5l3.3-2.6z"/><path fill="#EA4335" d="M12 5.9c1.5 0 2.8.5 3.8 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8 2 4.6 4.3 3 7.5l3.3 2.6c.8-2.4 3.1-4.2 5.7-4.2z"/></svg>`
+      },
+      {
+        key: '99',
+        aliases: ['99app', '99 food', '99pop'],
+        name: '99',
+        cat: 'Transporte',
+        bg: '#FFCA00',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="15.2" text-anchor="middle" fill="#18181B" font-family="Arial, sans-serif" font-weight="900" font-size="9.5">99</text></svg>`
+      },
+      {
+        key: 'rappi',
+        name: 'Rappi',
+        cat: 'Restaurantes',
+        bg: '#FF441F',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="14.2" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="6">Rappi</text></svg>`
+      },
+      {
+        key: 'steam',
+        name: 'Steam',
+        cat: 'Assinaturas',
+        bg: '#171A21',
+        svg: `<svg viewBox="0 0 24 24" class="w-5 h-5" aria-hidden="true"><circle cx="15" cy="9" r="3.5" fill="none" stroke="#66C0F4" stroke-width="1.8"/><circle cx="8" cy="15.5" r="2.2" fill="#66C0F4"/><line x1="9.6" y1="14" x2="12.6" y2="11.2" stroke="#66C0F4" stroke-width="1.8"/></svg>`
+      },
+      {
+        key: 'playstation',
+        aliases: ['psn', 'ps plus', 'sony'],
+        name: 'PlayStation',
+        cat: 'Assinaturas',
+        bg: '#003791',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="14.8" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="7.5">PS</text></svg>`
+      },
+      {
+        key: 'xbox',
+        aliases: ['game pass', 'microsoft'],
+        name: 'Xbox / Game Pass',
+        cat: 'Assinaturas',
+        bg: '#107C10',
+        svg: `<svg viewBox="0 0 24 24" class="w-5 h-5" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#FFFFFF" stroke-width="1.8"/><path d="M8 8l8 8M16 8l-8 8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round"/></svg>`
+      },
+      {
+        key: 'wellhub',
+        aliases: ['gympass'],
+        name: 'Wellhub / Gympass',
+        cat: 'Esporte',
+        bg: '#FF5A5F',
+        svg: `<svg viewBox="0 0 24 24" class="w-6 h-6" aria-hidden="true"><text x="12" y="14.8" text-anchor="middle" fill="#FFFFFF" font-family="Arial, sans-serif" font-weight="800" font-size="7.5">W</text></svg>`
+      },
+      {
+        key: 'academia',
+        aliases: ['smart fit', 'smartfit', 'bluefit'],
+        name: 'Academia / Esporte',
+        cat: 'Esporte',
+        bg: '#F97316',
+        svg: `<svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/></svg>`
+      }
+    ];
+
+    const CATEGORY_META = {
+      Mercado: { icon: '🛒', color: 'bg-emerald-50 text-emerald-700' },
+      Restaurantes: { icon: '🍽️', color: 'bg-rose-50 text-rose-700' },
+      Roupas: { icon: '👕', color: 'bg-violet-50 text-violet-700' },
+      Transporte: { icon: '🚗', color: 'bg-blue-50 text-blue-700' },
+      Esporte: { icon: '⚽', color: 'bg-amber-50 text-amber-700' },
+      Assinaturas: { icon: '📺', color: 'bg-orange-50 text-orange-700' },
+      Outros: { icon: '💳', color: 'bg-zinc-100 text-zinc-700' }
+    };
+
+    function loadFinanceData() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY_FIN) || 'null');
+        if (parsed && Array.isArray(parsed.transactions)) return parsed;
+      } catch {}
+      return {
+        monthlyBudget: 2000,
+        card: null,
+        transactions: []
+      };
+    }
+
+    function saveFinanceData() {
+      localStorage.setItem(STORAGE_KEY_FIN, JSON.stringify(financeData));
+    }
+
+    function detectBrandFromText(text) {
+      const q = (text || '').toLowerCase();
+      return KNOWN_BRANDS.find(b => {
+        if (q.includes(b.key)) return true;
+        if (Array.isArray(b.aliases) && b.aliases.some(a => q.includes(a))) return true;
+        return false;
+      }) || null;
+    }
+
+    function onExpenseNameInput(val) {
+      const brand = detectBrandFromText(val);
+      const preview = document.getElementById('brand-detect-preview');
+      const logo = document.getElementById('brand-detect-logo');
+      const nameEl = document.getElementById('brand-detect-name');
+      const catEl = document.getElementById('exp-category');
+      const recEl = document.getElementById('exp-recurring');
+      const valLabel = document.getElementById('exp-value-label');
+
+      if (brand) {
+        preview.classList.remove('hidden');
+        logo.style.backgroundColor = brand.bg;
+        logo.innerHTML = brand.svg;
+        nameEl.textContent = `${brand.name} reconhecido!`;
+        catEl.value = brand.cat;
+        if (brand.cat === 'Assinaturas') {
+          recEl.checked = true;
+          valLabel.textContent = `Valor da mensalidade (R$)`;
+        } else {
+          valLabel.textContent = `Valor (R$)`;
+        }
+      } else {
+        preview.classList.add('hidden');
+        valLabel.textContent = `Valor (R$)`;
+      }
+    }
+
+    function openExpenseModal(ev = null) {
+      document.getElementById('exp-name').value = '';
+      document.getElementById('exp-value').value = '';
+      document.getElementById('exp-month').value = String(new Date().getMonth());
+      document.getElementById('exp-recurring').checked = false;
+      document.getElementById('brand-detect-preview').classList.add('hidden');
+      openAnimatedModal('expense-modal', ev);
+    }
+
+    function closeExpenseModal() {
+      closeAnimatedModal('expense-modal');
+    }
+
+    function handleAddExpense(e) {
+      e.preventDefault();
+      const name = document.getElementById('exp-name').value.trim();
+      const value = parseFloat(document.getElementById('exp-value').value);
+      const month = Number(document.getElementById('exp-month').value);
+      const category = document.getElementById('exp-category').value;
+      const recurring = document.getElementById('exp-recurring').checked;
+      if (!name || isNaN(value) || value <= 0) return;
+
+      const brand = detectBrandFromText(name);
+      financeData.transactions.unshift({
+        id: 'tx_' + Date.now(),
+        name,
+        value,
+        month,
+        category,
+        recurring,
+        dateStr: new Date().toLocaleDateString('pt-BR'),
+        brandKey: brand ? brand.key : null
+      });
+      saveFinanceData();
+      closeExpenseModal();
+      renderFinanceUI();
+      showToast(`Gasto "${name}" registrado!`, null, 'success');
+    }
+
+    function removeExpense(id) {
+      financeData.transactions = financeData.transactions.filter(t => t.id !== id);
+      saveFinanceData();
+      renderFinanceUI();
+      showToast('Transação removida.', null, 'info');
+    }
+
+    function openCardModal(ev = null) {
+      if (financeData.card) {
+        document.getElementById('card-holder').value = financeData.card.holder;
+        document.getElementById('card-last4').value = financeData.card.last4;
+        document.getElementById('card-expiry').value = financeData.card.expiry;
+        document.getElementById('card-brand').value = financeData.card.brand;
+        document.getElementById('card-limit').value = financeData.card.limit || '';
+      }
+      openAnimatedModal('card-modal', ev);
+    }
+
+    function closeCardModal() {
+      closeAnimatedModal('card-modal');
+    }
+
+    function handleSaveCard(e) {
+      e.preventDefault();
+      const holder = document.getElementById('card-holder').value.trim().toUpperCase();
+      const last4 = document.getElementById('card-last4').value.trim();
+      const expiry = document.getElementById('card-expiry').value.trim();
+      const brand = document.getElementById('card-brand').value;
+      const limit = parseFloat(document.getElementById('card-limit').value) || 2000;
+
+      financeData.card = { holder, last4, expiry, brand, limit };
+      financeData.monthlyBudget = limit;
+      saveFinanceData();
+      closeCardModal();
+      renderFinanceUI();
+      showToast('Cartão salvo localmente!', null, 'success');
+    }
+
+    function removeSavedCard() {
+      financeData.card = null;
+      saveFinanceData();
+      renderFinanceUI();
+      showToast('Cartão removido.', null, 'info');
+    }
+
+    function formatBRL(v) {
+      return Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+    }
+
+    function renderFinanceUI() {
+      const totalValEl = document.getElementById('fin-total-value');
+      if (!totalValEl) return;
+
+      const filterPeriod = document.getElementById('fin-period-filter')?.value || 'all';
+      const search = (document.getElementById('tx-search')?.value || '').toLowerCase().trim();
+      const currentMonth = new Date().getMonth();
+
+      const periodTxs = financeData.transactions.filter(t => filterPeriod === 'all' || t.month === currentMonth);
+      const totalSpent = periodTxs.reduce((acc, t) => acc + t.value, 0);
+      const budget = financeData.card?.limit || financeData.monthlyBudget || 2000;
+      const budgetPct = Math.round((totalSpent / budget) * 100);
+
+      totalValEl.textContent = formatBRL(totalSpent);
+      document.getElementById('fin-pct-badge').textContent = `${budgetPct}% do limite (${formatBRL(budget)})`;
+
+      // Gráfico de barras mensal (Jan–Dez)
+      const monthTotals = new Array(12).fill(0);
+      financeData.transactions.forEach(t => {
+        if (t.month >= 0 && t.month < 12) monthTotals[t.month] += t.value;
+      });
+      const maxM = Math.max(100, ...monthTotals);
+      const barChart = document.getElementById('fin-bar-chart');
+      barChart.innerHTML = monthTotals.map((val, i) => {
+        const hPct = val > 0 ? Math.max(12, Math.round((val / maxM) * 100)) : 8;
+        const isCurrent = i === currentMonth;
+        return `
+          <div class="flex-1 flex flex-col items-center justify-end h-full group relative" title="${formatBRL(val)}">
+            <div class="bar-col w-full max-w-[26px] rounded-t-lg ${isCurrent ? 'bg-white' : 'bg-white/40'}" style="height: ${hPct}%; opacity: ${val > 0 ? 1 : 0.45};"></div>
+          </div>
+        `;
+      }).join('');
+
+      // Meus cartões (Opcional)
+      const cardSlot = document.getElementById('fin-card-visual-slot');
+      const countBadge = document.getElementById('fin-cards-count');
+      const remBtn = document.getElementById('fin-remove-card-btn');
+      if (financeData.card) {
+        countBadge.textContent = '1';
+        remBtn.classList.remove('hidden');
+        const formattedExpiry = escapeHtml(financeData.card.expiry).replace('/', ' / ');
+        cardSlot.innerHTML = `
+          <div class="relative mx-auto max-w-[330px] pt-2">
+            <div class="card-stack-back-1 absolute inset-x-4 top-0 bottom-4 rounded-2xl"></div>
+            <div class="card-stack-back-2 absolute inset-x-2 top-1.5 bottom-2 rounded-2xl"></div>
+            <div class="relative rounded-2xl p-5 bg-white text-zinc-900 shadow-2xl border border-zinc-100">
+              <div class="flex items-center justify-between mb-6">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-9 h-7 rounded-md bg-gradient-to-br from-zinc-300 via-zinc-200 to-zinc-400 border border-zinc-300/80 shadow-inner"></div>
+                  <svg class="w-5 h-5 text-zinc-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8.5 16.5a5 5 0 0 1 0-9"/>
+                    <path d="M12 18.5a8 8 0 0 1 0-13"/>
+                    <path d="M15.5 20.5a11 11 0 0 1 0-17"/>
+                  </svg>
+                </div>
+                <span class="font-black italic tracking-tight text-lg text-zinc-900">${escapeHtml(financeData.card.brand)}</span>
+              </div>
+              <p class="font-mono text-base sm:text-lg font-semibold tracking-[0.2em] text-zinc-900 mb-5">•••• •••• ${escapeHtml(financeData.card.last4)}</p>
+              <div class="flex items-end justify-between text-[11px]">
+                <div>
+                  <span class="text-zinc-400 font-semibold block text-[9px] tracking-wider uppercase">Titular</span>
+                  <span class="font-bold text-zinc-900 tracking-wide">${escapeHtml(financeData.card.holder)}</span>
+                </div>
+                <div class="text-right">
+                  <span class="text-zinc-400 font-semibold block text-[9px] tracking-wider uppercase">Válido até</span>
+                  <span class="font-mono font-bold text-zinc-900">${formattedExpiry}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else {
+        countBadge.textContent = '0';
+        remBtn.classList.add('hidden');
+        cardSlot.innerHTML = `
+          <div class="rounded-2xl border-2 border-dashed border-white/35 p-6 text-center space-y-2">
+            <p class="text-sm font-semibold">Nenhum cartão cadastrado</p>
+            <p class="text-xs text-white/80">Você pode controlar todos os seus gastos mesmo sem cadastrar um cartão.</p>
+          </div>
+        `;
+      }
+
+      // Lista de transações recentes
+      const txListEl = document.getElementById('fin-tx-list');
+      const filteredTxs = periodTxs.filter(t => !search || t.name.toLowerCase().includes(search) || t.category.toLowerCase().includes(search));
+
+      if (!filteredTxs.length) {
+        txListEl.innerHTML = `<div class="p-6 text-center text-xs border border-dashed rounded-2xl" style="border-color: var(--border-color); color: var(--text-secondary);">Nenhum gasto registrado. Clique em <strong>"+ Registrar gasto"</strong> para adicionar compras ou assinaturas como Netflix e Spotify.</div>`;
+      } else {
+        txListEl.innerHTML = filteredTxs.map(t => {
+          const brand = t.brandKey ? KNOWN_BRANDS.find(b => b.key === t.brandKey) : null;
+          const catMeta = CATEGORY_META[t.category] || CATEGORY_META.Outros;
+          const avatarHtml = brand
+            ? `<div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-sm border border-black/10" style="background-color:${brand.bg};">${brand.svg}</div>`
+            : `<div class="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 ${catMeta.color}">${catMeta.icon}</div>`;
+
+          return `
+            <div class="flex items-center justify-between gap-3 p-3 rounded-2xl border hover:border-orange-400 transition" style="background-color: var(--bg-input); color: var(--text-primary); border-color: var(--border-color);">
+              <div class="flex items-center gap-3 min-w-0">
+                ${avatarHtml}
+                <div class="min-w-0">
+                  <p class="text-xs font-bold truncate" style="color: var(--text-primary);">${escapeHtml(t.name)} ${t.recurring ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-600 text-[9px] font-bold">MENSAL</span>' : ''}</p>
+                  <p class="text-[11px]" style="color: var(--text-secondary);">${escapeHtml(t.category)} • ${escapeHtml(t.dateStr)}</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-3 shrink-0">
+                <span class="text-xs font-extrabold" style="color: var(--text-primary);">${formatBRL(t.value)}</span>
+                <button type="button" onclick="removeExpense('${t.id}')" title="Remover gasto" class="hover:text-red-500 text-xs font-bold px-1.5" style="color: var(--text-secondary);">✕</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // Cards de Categorias com percentual real
+      const catCardsEl = document.getElementById('fin-category-cards');
+      const catSums = {};
+      periodTxs.forEach(t => {
+        catSums[t.category] = (catSums[t.category] || 0) + t.value;
+      });
+      const displayCats = ['Mercado', 'Restaurantes', 'Roupas', 'Assinaturas', 'Transporte', 'Esporte'];
+      catCardsEl.innerHTML = displayCats.map(cat => {
+        const val = catSums[cat] || 0;
+        const pct = totalSpent > 0 ? Math.round((val / totalSpent) * 100) : 0;
+        const meta = CATEGORY_META[cat] || CATEGORY_META.Outros;
+        return `
+          <div class="rounded-3xl p-4 border shadow-sm flex flex-col justify-between gap-2" style="background-color: var(--bg-card); color: var(--text-primary); border-color: var(--border-color);">
+            <div class="flex items-center justify-between">
+              <div class="w-9 h-9 rounded-2xl flex items-center justify-center text-base ${meta.color}">${meta.icon}</div>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full" style="background-color: var(--bg-input); color: var(--text-secondary);">${pct}%</span>
+            </div>
+            <div>
+              <p class="text-xs font-semibold" style="color: var(--text-secondary);">${cat}</p>
+              <p class="text-sm font-extrabold mt-0.5" style="color: var(--text-primary);">${formatBRL(val)}</p>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 17. INICIALIZAÇÃO GLOBAL
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', async () => {
+      migrateLocalStorageV3ToV4();
+      applyPrefsToDOM();
+      initGlobalTooltips();
+      initScrollRevealAndParallax();
+      setupStaticPwaAssets();
+
+      const serverUser = await hydrateAuthenticatedServerSession();
+      if (serverUser || getCurrentUser()) {
+        enterApp();
+      } else {
+        goToLanding();
+      }
+    });
+
+        // =====================================================================
+    // TIMER DE FOCO INTEGRADO À TAREFA (POMODORO NEXUS)
+    // =====================================================================
+    let focusState = {
+      routineId: null,
+      minutes: 25,
+      secondsLeft: 25 * 60,
+      intervalId: null,
+      running: false
+    };
+
+       function openFocusTimer(routineId, ev = null) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const item = user.routines.find(r => r.id === routineId);
+      if (!item) return;
+
+      stopFocusInterval();
+      focusState.routineId = routineId;
+      focusState.minutes = 25;
+      focusState.secondsLeft = 25 * 60;
+      focusState.running = false;
+
+      const titleEl = document.getElementById('focus-modal-title');
+      const statusEl = document.getElementById('focus-timer-status');
+      const toggleBtn = document.getElementById('focus-toggle-btn');
+
+      if (titleEl) titleEl.textContent = `${item.time} • ${item.title}`;
+      if (statusEl) statusEl.textContent = 'Pronto para iniciar';
+      if (toggleBtn) toggleBtn.textContent = '▶ Iniciar Foco';
+
+      updateFocusPresetStyles(25);
+      updateFocusDisplay();
+      openAnimatedModal('focus-timer-modal', ev);
+    }
+
+    function closeFocusTimerModal() {
+      stopFocusInterval();
+      focusState.running = false;
+      closeAnimatedModal('focus-timer-modal');
+    }
+
+    function stopFocusInterval() {
+      if (focusState.intervalId) {
+        clearInterval(focusState.intervalId);
+        focusState.intervalId = null;
+      }
+    }
+
+    function updateFocusPresetStyles(mins) {
+      [25, 5, 15].forEach(m => {
+        const btn = document.getElementById(`focus-preset-${m}`);
+        if (!btn) return;
+        btn.className = m === mins
+          ? 'py-2 rounded-lg bg-[#10B981] text-[#0F1115] text-xs font-bold transition'
+          : 'py-2 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC] text-xs font-semibold transition';
+      });
+    }
+
+    function setFocusPreset(mins) {
+      stopFocusInterval();
+      focusState.running = false;
+      focusState.minutes = mins;
+      focusState.secondsLeft = mins * 60;
+      updateFocusPresetStyles(mins);
+      updateFocusDisplay();
+      const statusEl = document.getElementById('focus-timer-status');
+      const toggleBtn = document.getElementById('focus-toggle-btn');
+      if (statusEl) statusEl.textContent = mins === 25 ? 'Sessão de foco pronta' : 'Pausa pronta';
+      if (toggleBtn) toggleBtn.textContent = '▶ Iniciar';
+    }
+
+    function updateFocusDisplay() {
+      const m = String(Math.floor(focusState.secondsLeft / 60)).padStart(2, '0');
+      const s = String(focusState.secondsLeft % 60).padStart(2, '0');
+      const disp = document.getElementById('focus-timer-display');
+      if (disp) disp.textContent = `${m}:${s}`;
+    }
+
+    function toggleFocusTimer() {
+      const toggleBtn = document.getElementById('focus-toggle-btn');
+      const statusEl = document.getElementById('focus-timer-status');
+
+      if (focusState.running) {
+        stopFocusInterval();
+        focusState.running = false;
+        if (toggleBtn) toggleBtn.textContent = '▶ Continuar';
+        if (statusEl) statusEl.textContent = 'Pausado';
+        return;
+      }
+
+      focusState.running = true;
+      if (toggleBtn) toggleBtn.textContent = '⏸ Pausar';
+      if (statusEl) statusEl.textContent = focusState.minutes === 25 ? 'Em foco profundo...' : 'Descansando...';
+
+      focusState.intervalId = setInterval(() => {
+        if (focusState.secondsLeft > 0) {
+          focusState.secondsLeft--;
+          updateFocusDisplay();
+        } else {
+          stopFocusInterval();
+          focusState.running = false;
+          if (toggleBtn) toggleBtn.textContent = '▶ Iniciar';
+                    if (statusEl) statusEl.textContent = 'Tempo concluído!';
+          playFocusCompletionChime();
+          showToast('Sessão de foco finalizada! Deseja marcar a tarefa como concluída?', () => completeFocusedRoutine(), 'success');
+        }
+      }, 1000);
+    }
+
+    function resetFocusTimer() {
+      setFocusPreset(focusState.minutes);
+    }
+
+        function completeFocusedRoutine() {
+      const user = getCurrentUser();
+      if (!user || !focusState.routineId) return;
+      const today = getLocalDateISO();
+      if (!user.logs[today] || Array.isArray(user.logs[today])) user.logs[today] = {};
+      user.logs[today][focusState.routineId] = true;
+      saveCurrentUser(user);
+      renderDailyChecklist();
+      renderRoutineManager();
+      refreshAnalyticsViews();
+      closeFocusTimerModal();
+      showToast('Atividade marcada como concluída hoje!', null, 'success');
+    }
+
+        // =====================================================================
+    // REVISÃO RÁPIDA DE FIM DE DIA (CHECK-IN NOTURNO + MOVER PENDENTES)
+    // =====================================================================
+    let currentReviewEnergy = 'Médio';
+
+    function openDailyReviewModal() {
+      const user = getCurrentUser();
+      if (!user) return;
+
+      const now = new Date();
+      const todayIdx = now.getDay();
+      const todayISO = getLocalDateISO(now);
+      const todayItems = (user.routines || []).filter(r => (r.daysOfWeek || []).includes(todayIdx));
+      const doneCount = todayItems.filter(r => user.logs[todayISO] && user.logs[todayISO][r.id]).length;
+      const pct = todayItems.length ? Math.round((doneCount / todayItems.length) * 100) : 100;
+
+      const progLabel = document.getElementById('review-progress-label');
+      if (progLabel) progLabel.textContent = `${doneCount}/${todayItems.length} (${pct}% concluído)`;
+
+      const pendingItems = todayItems.filter(r => !(user.logs[todayISO] && user.logs[todayISO][r.id]));
+      const listEl = document.getElementById('review-pending-list');
+      if (listEl) {
+        if (!pendingItems.length) {
+          listEl.innerHTML = `<p class="text-xs text-[#34D399]">✓ Nenhuma tarefa pendente hoje. Excelente trabalho!</p>`;
+        } else {
+          listEl.innerHTML = `
+            <p class="text-[11px] text-[#94A3B8]">Tarefas pendentes hoje:</p>
+            ${pendingItems.map(item => `
+              <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#14171D] border border-[#2A2F3A] text-xs">
+                <span class="truncate text-[#F8FAFC]">${escapeHtml(item.time)} • ${escapeHtml(item.title)}</span>
+                <button type="button" onclick="movePendingToTomorrow('${item.id}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/35 hover:bg-[#10B981]/25 text-[11px] font-semibold text-[#34D399]">
+                  Mover p/ amanhã →
+                </button>
+              </div>
+            `).join('')}
+          `;
+        }
+      }
+
+      const prevReview = user.dailyReviews?.[todayISO];
+      selectReviewEnergy(prevReview?.energy || 'Médio');
+      const prioInput = document.getElementById('review-tomorrow-priority');
+      if (prioInput) prioInput.value = prevReview?.tomorrowPriority || '';
+
+      document.getElementById('daily-review-modal')?.classList.remove('hidden');
+    }
+
+    function closeDailyReviewModal() {
+      document.getElementById('daily-review-modal')?.classList.add('hidden');
+    }
+
+    function selectReviewEnergy(level) {
+      currentReviewEnergy = level;
+      document.querySelectorAll('.review-energy-btn').forEach(btn => {
+        const active = btn.dataset.energy === level;
+        btn.className = active
+          ? 'review-energy-btn py-2.5 px-3 rounded-xl border border-[#10B981] bg-[#10B981]/15 text-xs font-bold text-[#34D399] transition'
+          : 'review-energy-btn py-2.5 px-3 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs font-semibold text-[#94A3B8] hover:border-[#10B981] transition';
+      });
+    }
+
+    function saveDailyReview() {
+      const user = getCurrentUser();
+      if (!user) return;
+      const todayISO = getLocalDateISO();
+      const tomorrowPriority = (document.getElementById('review-tomorrow-priority')?.value || '').trim();
+
+      if (!user.dailyReviews) user.dailyReviews = {};
+      user.dailyReviews[todayISO] = {
+        energy: currentReviewEnergy,
+        tomorrowPriority,
+        savedAt: new Date().toISOString()
+      };
+
+      // Se definiu prioridade nº 1 de amanhã, adiciona como hábito pontual para amanhã se desejar
+      if (tomorrowPriority) {
+        const tomorrowIdx = (new Date().getDay() + 1) % 7;
+        const alreadyExists = user.routines.some(r => r.title.toLowerCase() === tomorrowPriority.toLowerCase());
+        if (!alreadyExists) {
+          user.routines.push({
+            id: 'rot_' + Date.now(),
+            title: `⭐ ${tomorrowPriority}`,
+            time: '09:00',
+            endTime: '',
+            daysOfWeek: [tomorrowIdx]
+          });
+          user.routines.sort((a, b) => a.time.localeCompare(b.time));
+        }
+      }
+
+      saveCurrentUser(user);
+      renderRoutineManager();
+      renderDailyChecklist();
+      closeDailyReviewModal();
+      showToast('Fechamento do dia salvo! Bom descanso.', null, 'success');
+    }
+    // =====================================================================
+    // MENU AGRUPADO "MAIS OPÇÕES" E ATALHOS DE DIAS DA ROTINA
+    // =====================================================================
+    function toggleRoutineMoreMenu(e) {
+      e?.stopPropagation();
+      const menu = document.getElementById('routine-more-menu');
+      const btn = document.getElementById('routine-more-btn');
+      if (!menu) return;
+      const willOpen = menu.classList.contains('hidden');
+      menu.classList.toggle('hidden', !willOpen);
+      if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+    }
+
+    function closeRoutineMoreMenu() {
+      const menu = document.getElementById('routine-more-menu');
+      const btn = document.getElementById('routine-more-btn');
+      if (menu) menu.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    document.addEventListener('click', (e) => {
+      const wrapper = document.getElementById('routine-more-wrapper');
+      if (wrapper && !wrapper.contains(e.target)) {
+        closeRoutineMoreMenu();
+      }
+    });
+
+    function selectRoutinePresetDays(daysArray) {
+      document.querySelectorAll('#new-routine-days input[type="checkbox"]').forEach(cb => {
+        cb.checked = daysArray.includes(Number(cb.value));
+      });
+    }
+    // =====================================================================
+    // HISTÓRICO DE ATIVIDADES ADIADAS & REVISÕES NA ABA RELATÓRIOS
+    // =====================================================================
+    function movePendingToTomorrow(routineId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const item = user.routines.find(r => r.id === routineId);
+      if (!item) return;
+
+      const todayISO = getLocalDateISO();
+      const tomorrowDate = new Date();
+      tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+      const tomorrowIdx = tomorrowDate.getDay();
+      const tomorrowISO = getLocalDateISO(tomorrowDate);
+
+      if (!item.daysOfWeek.includes(tomorrowIdx)) {
+        item.daysOfWeek.push(tomorrowIdx);
+        item.daysOfWeek.sort((a, b) => a - b);
+      }
+
+      if (!Array.isArray(user.deferredLogs)) user.deferredLogs = [];
+      user.deferredLogs.unshift({
+        id: 'def_' + Date.now(),
+        routineId: item.id,
+        title: item.title,
+        time: item.time,
+        fromDate: todayISO,
+        toDate: tomorrowISO,
+        movedAt: new Date().toISOString()
+      });
+
+      saveCurrentUser(user);
+      renderRoutineManager();
+      renderDailyChecklist();
+      openDailyReviewModal();
+      if (typeof renderDeferredAndReviewsReport === 'function') renderDeferredAndReviewsReport();
+      showToast(`"${item.title}" movido para amanhã e registrado nos Relatórios!`, null, 'success');
+    }
+
+    function renderDeferredAndReviewsReport() {
+      const user = getCurrentUser();
+      const deferredBox = document.getElementById('reports-deferred-list');
+      const reviewsBox = document.getElementById('reports-reviews-list');
+      const defBadge = document.getElementById('deferred-tasks-badge');
+      const revBadge = document.getElementById('reviews-count-badge');
+      if (!user || !deferredBox || !reviewsBox) return;
+
+      const deferred = Array.isArray(user.deferredLogs) ? user.deferredLogs : [];
+      if (defBadge) defBadge.textContent = String(deferred.length);
+
+      if (!deferred.length) {
+        deferredBox.innerHTML = `<p class="text-xs text-[#64748B] py-4 text-center">Nenhuma atividade adiada até agora. Quando você mover uma tarefa pendente na Revisão do Dia, ela aparecerá aqui.</p>`;
+      } else {
+        deferredBox.innerHTML = deferred.map(d => `
+          <div class="p-3 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] flex items-center justify-between gap-2 text-xs">
+            <div class="min-w-0">
+              <p class="font-semibold text-[#F8FAFC] truncate">${escapeHtml(d.time)} • ${escapeHtml(d.title)}</p>
+              <p class="text-[11px] text-[#94A3B8] mt-0.5">De ${escapeHtml(d.fromDate)} → ${escapeHtml(d.toDate)}</p>
+            </div>
+            <span class="shrink-0 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-[10px] font-semibold text-amber-300">Adiada</span>
+          </div>
+        `).join('');
+      }
+
+      const reviewsObj = user.dailyReviews || {};
+      const reviewDates = Object.keys(reviewsObj).sort((a, b) => b.localeCompare(a));
+      if (revBadge) revBadge.textContent = String(reviewDates.length);
+
+      if (!reviewDates.length) {
+        reviewsBox.innerHTML = `<p class="text-xs text-[#64748B] py-4 text-center">Nenhum fechamento noturno salvo ainda. Use o botão "Revisão do Dia" na Agenda de Rotina.</p>`;
+      } else {
+        reviewsBox.innerHTML = reviewDates.map(dateKey => {
+          const rev = reviewsObj[dateKey];
+          const energyColor = rev.energy === 'Alto'
+            ? 'text-[#34D399] bg-[#10B981]/15 border-[#10B981]/30'
+            : rev.energy === 'Baixo'
+              ? 'text-amber-300 bg-amber-500/10 border-amber-500/30'
+              : 'text-sky-300 bg-sky-500/10 border-sky-500/30';
+          return `
+            <div class="p-3 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] space-y-1.5 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-mono font-bold text-[#F8FAFC]">${escapeHtml(dateKey)}</span>
+                <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold ${energyColor}">Energia: ${escapeHtml(rev.energy || 'Médio')}</span>
+              </div>
+              ${rev.tomorrowPriority ? `<p class="text-[11px] text-[#94A3B8]">⭐ Prioridade definida: <span class="text-[#F8FAFC] font-medium">${escapeHtml(rev.tomorrowPriority)}</span></p>` : '<p class="text-[11px] text-[#64748B]">Sem prioridade extra registrada</p>'}
+            </div>
+          `;
+        }).join('');
+      }
+    }
+      function toggleInboxDrawer(forceOpen = null, focusInput = false) {
+      const body = document.getElementById('inbox-drawer-body');
+      const chev = document.getElementById('inbox-drawer-chevron');
+      if (!body) return;
+      const willOpen = forceOpen !== null ? forceOpen : !body.classList.contains('is-open');
+      body.classList.toggle('is-open', willOpen);
+      if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+      if (willOpen && focusInput) {
+        setTimeout(() => document.getElementById('inbox-task-input')?.focus(), 80);
+      }
+    }
+
+    function toggleHabitFormDrawer(forceOpen = null, focusInput = false) {
+      const body = document.getElementById('habit-form-drawer-body');
+      const chev = document.getElementById('habit-form-chevron');
+      if (!body) return;
+      const willOpen = forceOpen !== null ? forceOpen : !body.classList.contains('is-open');
+      body.classList.toggle('is-open', willOpen);
+      if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+      if (willOpen && focusInput) {
+        setTimeout(() => document.getElementById('routine-title-input')?.focus(), 80);
+      }
+    }
+
+
+    function addInboxTask(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+      const input = document.getElementById('inbox-task-input');
+      const title = (input?.value || '').trim().slice(0, 120);
+      if (!title) return;
+
+      if (!Array.isArray(user.inboxTasks)) user.inboxTasks = [];
+      user.inboxTasks.unshift({
+        id: 'inb_' + Date.now(),
+        title,
+        done: false,
+        createdAt: new Date().toISOString()
+      });
+
+      saveCurrentUser(user);
+      input.value = '';
+      renderInboxTasks();
+      showToast('Tarefa adicionada à Caixa de Entrada!', null, 'success');
+    }
+
+    function toggleInboxTask(id) {
+      const user = getCurrentUser();
+      if (!user || !Array.isArray(user.inboxTasks)) return;
+      const task = user.inboxTasks.find(t => t.id === id);
+      if (!task) return;
+
+      task.done = !task.done;
+      task.completedAt = task.done ? new Date().toISOString() : null;
+      saveCurrentUser(user);
+      renderInboxTasks();
+      if (task.done) {
+        showToast(`"${task.title}" concluída!`, null, 'success');
+      }
+    }
+
+    function promoteInboxToRoutine(id) {
+      const user = getCurrentUser();
+      if (!user || !Array.isArray(user.inboxTasks)) return;
+      const task = user.inboxTasks.find(t => t.id === id);
+      if (!task) return;
+
+    toggleHabitFormDrawer(true, true);
+      const titleInput = document.getElementById('routine-title-input');
+      if (titleInput) {
+        titleInput.value = task.title;
+        titleInput.focus();
+      }
+      user.inboxTasks = user.inboxTasks.filter(t => t.id !== id);
+      saveCurrentUser(user);
+      renderInboxTasks();
+      showToast('Título enviado para o formulário de rotina. Escolha o horário!', null, 'info');
+    }
+
+    function removeInboxTask(id) {
+      const user = getCurrentUser();
+      if (!user || !Array.isArray(user.inboxTasks)) return;
+      user.inboxTasks = user.inboxTasks.filter(t => t.id !== id);
+      saveCurrentUser(user);
+      renderInboxTasks();
+      showToast('Tarefa removida da Caixa de Entrada.', null, 'info');
+    }
+
+       function renderInboxTasks() {
+      const user = getCurrentUser();
+      const box = document.getElementById('inbox-tasks-list');
+      const summaryEl = document.getElementById('inbox-summary-text');
+      if (!user || !box) return;
+
+      if (!Array.isArray(user.inboxTasks)) user.inboxTasks = [];
+      const todayISO = getLocalDateISO(new Date());
+
+      const isTaskOverdue = (t) => {
+        if (t.done || !t.createdAt) return false;
+        const createdISO = getLocalDateISO(new Date(t.createdAt));
+        return createdISO < todayISO;
+      };
+
+      const pendingTasks = user.inboxTasks.filter(t => !t.done);
+      const overdueCount = pendingTasks.filter(isTaskOverdue).length;
+
+      if (summaryEl) {
+        const pendingLabel = `${pendingTasks.length} ${pendingTasks.length === 1 ? 'tarefa pendente' : 'tarefas pendentes'}`;
+        if (overdueCount > 0) {
+          summaryEl.innerHTML = `${pendingLabel} <span class="text-[#64748B] mx-1">·</span> <span class="text-amber-400/90 font-medium">${overdueCount} ${overdueCount === 1 ? 'atrasada' : 'atrasadas'}</span>`;
+        } else {
+          summaryEl.textContent = pendingLabel;
+        }
+      }
+
+      if (!user.inboxTasks.length) {
+        box.innerHTML = `<p class="text-xs text-[#64748B] py-2 text-center">Nenhuma tarefa avulsa pendente. Use o campo acima para descarregar ideias rápidas.</p>`;
+        return;
+      }
+
+      const sorted = [...user.inboxTasks].sort((a, b) => Number(a.done) - Number(b.done));
+
+      box.innerHTML = sorted.map(t => {
+        const overdue = isTaskOverdue(t);
+        return `
+        <div class="flex items-center justify-between gap-2 p-2.5 px-3 rounded-xl border transition ${t.done ? 'border-[#2A2F3A]/50 bg-[#0F1115]/40 opacity-60' : 'border-[#2A2F3A] bg-[#1A1D24]'}">
+          <button type="button" onclick="toggleInboxTask('${t.id}')" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+            <span class="w-4 h-4 rounded-md border flex items-center justify-center text-[10px] font-bold shrink-0 ${t.done ? 'bg-[#10B981] border-[#10B981] text-[#0F1115]' : 'border-[#64748B] text-transparent'}">✓</span>
+            <span class="text-xs truncate ${t.done ? 'line-through text-[#64748B]' : 'text-[#F8FAFC] font-medium'}">${escapeHtml(t.title)}</span>
+            ${overdue ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-[10px] font-medium text-amber-300/90 shrink-0">Atrasada</span>` : ''}
+          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${!t.done ? `<button type="button" onclick="promoteInboxToRoutine('${t.id}')" title="Agendar horário para esta tarefa" class="px-2 py-1 rounded-lg border border-[#2A2F3A] hover:border-[#10B981] text-[10px] font-semibold text-[#34D399]">Agendar</button>` : ''}
+            <button type="button" onclick="removeInboxTask('${t.id}')" aria-label="Remover tarefa" class="px-1.5 py-1 rounded-lg text-xs text-[#64748B] hover:text-red-400 font-bold">✕</button>
+          </div>
+        </div>
+      `;
+      }).join('');
+    }
+
+        // =====================================================================
+    // MICRO-INTERAÇÕES: FECHAR MODAIS NO BACKDROP + ACORDE SUAVE WEB AUDIO
+    // =====================================================================
+    document.addEventListener('click', (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains('ux-modal-backdrop')) {
+        const id = e.target.id;
+        if (id === 'settings-modal') closeSettings();
+        else if (id === 'project-modal') closeProjectModal();
+        else if (id === 'personal-modal') closePersonalModal();
+        else if (id === 'diet-modal') closeDietModal();
+        else if (id === 'tutorial-modal') closeTutorial();
+        else if (id === 'visual-routine-modal') closeVisualRoutineModal();
+        else if (id === 'pdf-consent-modal') closePdfShareConsentModal();
+        else if (id === 'feedback-status-modal') closeFeedbackStatusModal();
+        else if (id === 'backup-confirm-modal') closeBackupConfirmModal();
+        else if (id === 'delete-account-modal') closeDeleteAccountModal();
+        else if (id === 'shortcuts-modal') closeShortcutsModal();
+        else if (id === 'nexus-history-modal') closeNexusHistoryModal();
+        else if (id === 'doc-viewer-modal') closeDocViewerModal();
+        else if (id === 'expense-modal') closeExpenseModal();
+        else if (id === 'card-modal') closeCardModal();
+        else if (id === 'edit-routine-modal') closeEditRoutineModal();
+        else if (id === 'focus-timer-modal') closeFocusTimerModal();
+        else if (id === 'daily-review-modal') closeDailyReviewModal();
+        else if (id === 'command-palette-modal') closeCommandPalette();
+        else closeAnimatedModal(id);
+      }
+    });
+
+    function playFocusCompletionChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const notes = [523.25, 659.25, 783.99]; // Acorde suave C5 - E5 - G5
+        notes.forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          const start = ctx.currentTime + idx * 0.14;
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(0.08, start + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.65);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.7);
+        });
+      } catch (_) {}
+    }
+
+        // =====================================================================
+    // PALETA DE COMANDOS (CTRL + K) & ATALHOS GLOBAIS DE TECLADO
+    // =====================================================================
+    let cmdPaletteItems = [];
+    let cmdPaletteSelectedIndex = 0;
+
+    function openCommandPalette(ev = null) {
+      const appVisible = !document.getElementById('app-screen')?.classList.contains('hidden');
+      if (!appVisible) return;
+
+      const input = document.getElementById('cmd-palette-input');
+      if (input) input.value = '';
+      cmdPaletteSelectedIndex = 0;
+      renderCommandPaletteList('');
+      openAnimatedModal('command-palette-modal', ev);
+      setTimeout(() => input?.focus(), 40);
+    }
+
+    function closeCommandPalette() {
+      closeAnimatedModal('command-palette-modal');
+    }
+
+    function getAvailableCommands() {
+      const user = getCurrentUser();
+      const baseCommands = [
+        { id: 'nav-chat', group: 'Navegação', icon: '💬', label: 'Ir para Chat com Agente Gemini', shortcut: '1', action: () => switchMainView('chat') },
+        { id: 'nav-projetos', group: 'Navegação', icon: '📁', label: 'Ir para Projetos', shortcut: '2', action: () => switchMainView('projetos') },
+        { id: 'nav-rotina', group: 'Navegação', icon: '📅', label: 'Ir para Agenda de Rotina', shortcut: '3', action: () => switchMainView('rotina') },
+        { id: 'nav-faturas', group: 'Navegação', icon: '💳', label: 'Ir para Faturas do Cartão', shortcut: '4', action: () => switchMainView('faturas') },
+        { id: 'nav-painel', group: 'Navegação', icon: '📊', label: 'Ir para Painel de Produtividade', shortcut: '5', action: () => switchMainView('painel') },
+        { id: 'nav-relatorios', group: 'Navegação', icon: '📈', label: 'Ir para Relatórios & Histórico', shortcut: '6', action: () => switchMainView('relatorios') },
+        { id: 'act-new-habit', group: 'Ações Rápidas', icon: '➕', label: 'Criar novo hábito na Agenda', shortcut: 'N', action: () => { switchMainView('rotina'); if (typeof toggleHabitFormDrawer === 'function') toggleHabitFormDrawer(true, true); else document.getElementById('routine-title-input')?.focus(); } },
+        { id: 'act-inbox', group: 'Ações Rápidas', icon: '📥', label: 'Anotar ideia rápida na Caixa de Entrada', shortcut: 'I', action: () => { switchMainView('rotina'); if (typeof toggleInboxDrawer === 'function') toggleInboxDrawer(true, true); else document.getElementById('inbox-task-input')?.focus(); } },
+        { id: 'act-review', group: 'Ações Rápidas', icon: '🌙', label: 'Abrir Revisão de Fim de Dia', shortcut: 'R', action: () => openDailyReviewModal() },
+        { id: 'act-visual', group: 'Acessibilidade & Foco', icon: '🧩', label: 'Abrir Rotina Visual Passo a Passo (TEA/TDAH)', shortcut: '', action: () => toggleVisualRoutineModal() },
+        { id: 'act-hardday', group: 'Acessibilidade & Foco', icon: '🛡️', label: isHardDayModeActive ? 'Desativar Modo Dia Difícil' : 'Ativar Modo Dia Difícil (2 prioridades)', shortcut: '', action: () => toggleHardDayMode() },
+        { id: 'act-settings', group: 'Sistema', icon: '⚙️', label: 'Abrir Configurações & LGPD', shortcut: '', action: () => openSettings('conta') },
+        { id: 'act-shortcuts', group: 'Sistema', icon: '⌨️', label: 'Ver todos os Atalhos de Teclado', shortcut: 'Ctrl+/', action: () => openShortcutsModal() }
+      ];
+
+      // Adiciona dinamicamente cada hábito do usuário para iniciar Modo Foco com 1 Enter
+      if (user && Array.isArray(user.routines)) {
+        user.routines.forEach(r => {
+          baseCommands.push({
+            id: `focus-${r.id}`,
+            group: 'Iniciar Modo Foco (Pomodoro)',
+            icon: '▶',
+            label: `Focar em: ${r.title} (${r.time})`,
+            shortcut: 'Foco',
+            action: () => openFocusTimer(r.id)
+          });
+        });
+      }
+
+      return baseCommands;
+    }
+
+    function renderCommandPaletteList(query = '') {
+      const box = document.getElementById('cmd-palette-results');
+      if (!box) return;
+
+      const q = normalizeText(query.trim());
+      const all = getAvailableCommands();
+      cmdPaletteItems = q
+        ? all.filter(c => normalizeText(c.label).includes(q) || normalizeText(c.group).includes(q))
+        : all;
+
+      if (cmdPaletteSelectedIndex >= cmdPaletteItems.length) {
+        cmdPaletteSelectedIndex = 0;
+      }
+
+      if (!cmdPaletteItems.length) {
+        box.innerHTML = `<div class="p-6 text-center text-xs text-[#64748B]">Nenhum comando encontrado para "<strong class="text-[#94A3B8]">${escapeHtml(query)}</strong>".</div>`;
+        return;
+      }
+
+      let lastGroup = '';
+      box.innerHTML = cmdPaletteItems.map((item, idx) => {
+        const isSelected = idx === cmdPaletteSelectedIndex;
+        const groupHeader = item.group !== lastGroup
+          ? `<div class="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#64748B]">${escapeHtml(item.group)}</div>`
+          : '';
+        lastGroup = item.group;
+
+        return `
+          ${groupHeader}
+          <button type="button" data-cmd-idx="${idx}" onmouseenter="cmdPaletteSelectedIndex=${idx}; highlightSelectedCommand()" onclick="executeCommandPaletteItem(${idx})" class="cmd-palette-row w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-xs transition ${isSelected ? 'bg-[#10B981]/15 border border-[#10B981]/40 text-[#F8FAFC]' : 'border border-transparent text-[#94A3B8] hover:bg-[#1A1D24]'}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-5 text-center shrink-0 ${item.id.startsWith('focus-') ? 'text-[#34D399] font-bold' : ''}">${item.icon}</span>
+              <span class="font-medium truncate ${isSelected ? 'text-[#F8FAFC] font-semibold' : ''}">${escapeHtml(item.label)}</span>
+            </div>
+            ${item.shortcut ? `<kbd class="px-2 py-0.5 rounded bg-[#0F1115] border border-[#2A2F3A] text-[10px] font-mono text-[#34D399] shrink-0">${escapeHtml(item.shortcut)}</kbd>` : ''}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function highlightSelectedCommand() {
+      document.querySelectorAll('.cmd-palette-row').forEach((row, idx) => {
+        const isSelected = idx === cmdPaletteSelectedIndex;
+        row.className = `cmd-palette-row w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-xs transition ${isSelected ? 'bg-[#10B981]/15 border border-[#10B981]/40 text-[#F8FAFC]' : 'border border-transparent text-[#94A3B8] hover:bg-[#1A1D24]'}`;
+        if (isSelected) row.scrollIntoView({ block: 'nearest' });
+      });
+    }
+
+    function handleCommandPaletteKeydown(e) {
+      if (!cmdPaletteItems.length) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        cmdPaletteSelectedIndex = (cmdPaletteSelectedIndex + 1) % cmdPaletteItems.length;
+        highlightSelectedCommand();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        cmdPaletteSelectedIndex = (cmdPaletteSelectedIndex - 1 + cmdPaletteItems.length) % cmdPaletteItems.length;
+        highlightSelectedCommand();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        executeCommandPaletteItem(cmdPaletteSelectedIndex);
+      }
+    }
+
+    function executeCommandPaletteItem(idx) {
+      const item = cmdPaletteItems[idx];
+      if (!item) return;
+      closeCommandPalette();
+      item.action();
+    }
+
+    // Listener global para Ctrl+K e atalhos rápidos de 1 tecla (fora de inputs)
+    document.addEventListener('keydown', (e) => {
+      const appVisible = !document.getElementById('app-screen')?.classList.contains('hidden');
+      if (!appVisible) return;
+
+      // Ctrl+K ou Cmd+K abre/fecha a Paleta de Comandos de qualquer lugar
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        const modal = document.getElementById('command-palette-modal');
+        if (modal && !modal.classList.contains('hidden')) closeCommandPalette();
+        else openCommandPalette();
+        return;
+      }
+
+      // Ignora atalhos de 1 tecla se estiver digitando em input/textarea/select ou com modal aberto
+      const tag = (document.activeElement?.tagName || '').toLowerCase();
+      const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable;
+      if (isTyping || e.ctrlKey || e.metaKey || e.altKey || getActiveOpenDialog()) return;
+
+      const key = e.key.toLowerCase();
+      if (key === '1') { e.preventDefault(); switchMainView('chat'); }
+      else if (key === '2') { e.preventDefault(); switchMainView('projetos'); }
+      else if (key === '3') { e.preventDefault(); switchMainView('rotina'); }
+      else if (key === '4') { e.preventDefault(); switchMainView('faturas'); }
+      else if (key === '5') { e.preventDefault(); switchMainView('painel'); }
+      else if (key === '6') { e.preventDefault(); switchMainView('relatorios'); }
+      else if (key === 'r') { e.preventDefault(); openDailyReviewModal(); }
+      else if (key === 'n') {
+        e.preventDefault();
+        switchMainView('rotina');
+        if (typeof toggleHabitFormDrawer === 'function') toggleHabitFormDrawer(true, true);
+        else document.getElementById('routine-title-input')?.focus();
+      }
+    });
+    // =====================================================================
+    // ALTERNADOR HOJE | SEMANA (SEG–DOM) NA LINHA DO TEMPO
+    // =====================================================================
+    let routineTimelineMode = 'today';
+
+    function setRoutineTimelineMode(mode) {
+      routineTimelineMode = mode === 'week' ? 'week' : 'today';
+      const btnToday = document.getElementById('timeline-mode-today');
+      const btnWeek = document.getElementById('timeline-mode-week');
+      const titleEl = document.getElementById('timeline-section-title');
+
+      if (btnToday && btnWeek) {
+        btnToday.className = routineTimelineMode === 'today'
+          ? 'px-2.5 py-1 rounded-lg bg-[#10B981] text-[#0F1115] font-bold transition'
+          : 'px-2.5 py-1 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC] font-semibold transition';
+        btnWeek.className = routineTimelineMode === 'week'
+          ? 'px-2.5 py-1 rounded-lg bg-[#10B981] text-[#0F1115] font-bold transition'
+          : 'px-2.5 py-1 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC] font-semibold transition';
+      }
+
+      if (titleEl) {
+        titleEl.textContent = routineTimelineMode === 'week'
+          ? 'Visão Panorâmica da Semana'
+          : 'Linha do Tempo de Hoje';
+      }
+
+      renderRoutineTimeline();
+    }
+
+    function renderRoutineTimeline() {
+      const user = getCurrentUser();
+      const box = document.getElementById('routine-timeline-container');
+      const badge = document.getElementById('timeline-today-badge');
+      if (!user || !box) return;
+
+      const now = new Date();
+      const todayIdx = now.getDay();
+      const todayISO = getLocalDateISO(now);
+      const nowMins = now.getHours() * 60 + now.getMinutes();
+
+      // MODO 2: GRADE PANORÂMICA DE 7 COLUNAS (SEG A DOM)
+      if (routineTimelineMode === 'week') {
+        const weekOrder = [
+          { idx: 1, label: 'Seg' },
+          { idx: 2, label: 'Ter' },
+          { idx: 3, label: 'Qua' },
+          { idx: 4, label: 'Qui' },
+          { idx: 5, label: 'Sex' },
+          { idx: 6, label: 'Sáb' },
+          { idx: 0, label: 'Dom' }
+        ];
+
+        const totalWeekly = weekOrder.reduce((acc, d) => {
+          return acc + (user.routines || []).filter(r => (r.daysOfWeek || []).includes(d.idx)).length;
+        }, 0);
+
+        if (badge) {
+          badge.textContent = `${totalWeekly} bloco${totalWeekly === 1 ? '' : 's'} na semana`;
+        }
+
+        box.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
+            ${weekOrder.map(day => {
+              const items = (user.routines || [])
+                .filter(r => (r.daysOfWeek || []).includes(day.idx))
+                .sort((a, b) => a.time.localeCompare(b.time));
+              const isToday = day.idx === todayIdx;
+
+              return `
+                <div class="rounded-xl border p-2.5 flex flex-col gap-2 ${isToday ? 'border-[#10B981]/60 bg-[#10B981]/[0.06]' : 'border-[#2A2F3A] bg-[#1A1D24]/70'}">
+                  <div class="flex items-center justify-between border-b border-[#2A2F3A] pb-1.5">
+                    <span class="text-xs font-bold ${isToday ? 'text-[#34D399]' : 'text-[#F8FAFC]'}">${day.label}${isToday ? ' • Hoje' : ''}</span>
+                    <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#0F1115] text-[#94A3B8]">${items.length}</span>
+                  </div>
+                  <div class="space-y-1.5 min-h-[72px]">
+                    ${items.length
+                      ? items.map(it => `
+                          <button type="button" onclick="openFocusTimer('${it.id}')" title="Iniciar foco em ${escapeHtml(it.title)}" class="w-full text-left p-2 rounded-lg bg-[#14171D] border border-[#2A2F3A] hover:border-[#10B981] transition space-y-0.5">
+                            <span class="block text-[10px] font-mono font-bold text-[#34D399]">${escapeHtml(it.endTime ? `${it.time}–${it.endTime}` : it.time)}</span>
+                            <span class="block text-[11px] font-medium text-[#F8FAFC] leading-snug line-clamp-2">${escapeHtml(it.title)}</span>
+                          </button>
+                        `).join('')
+                      : `<p class="text-[11px] text-[#64748B] italic py-4 text-center">Livre</p>`
+                    }
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+        return;
+      }
+
+      // MODO 1: LINHA DO TEMPO DE HOJE (COM ESPAÇOS LIVRES)
+      if (badge) {
+        badge.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} agora`;
+      }
+
+      const todayItems = (user.routines || [])
+        .filter(r => (r.daysOfWeek || []).includes(todayIdx))
+        .sort((a, b) => a.time.localeCompare(b.time));
+
+      if (!todayItems.length) {
+        box.innerHTML = `<p class="text-xs text-[#94A3B8] text-center py-4">Nenhuma atividade agendada para hoje (${WEEKDAY_SHORT[todayIdx]}). Seu dia está livre!</p>`;
+        return;
+      }
+
+      const toMins = (t) => {
+        const [h, m] = (t || '08:00').split(':').map(Number);
+        return h * 60 + m;
+      };
+
+      const formatGap = (mins) => {
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        if (h > 0 && m > 0) return `${h}h ${m}min livre`;
+        if (h > 0) return `${h}h livre${h > 1 ? 's' : ''}`;
+        return `${m}min livres`;
+      };
+
+      let html = '';
+      todayItems.forEach((item, idx) => {
+        const startM = toMins(item.time);
+        const endM = item.endTime ? toMins(item.endTime) : startM + 45;
+        const done = !!(user.logs[todayISO] && user.logs[todayISO][item.id]);
+        const isCurrent = nowMins >= startM && nowMins <= endM;
+
+        if (idx > 0) {
+          const prev = todayItems[idx - 1];
+          const prevEnd = prev.endTime ? toMins(prev.endTime) : toMins(prev.time) + 45;
+          const gap = startM - prevEnd;
+          if (gap >= 20) {
+            html += `
+              <div class="flex items-center gap-3 py-1.5 px-3 rounded-xl border border-dashed border-[#2A2F3A] bg-[#0F1115]/60 text-[11px] text-[#64748B]">
+                <span class="w-2 h-2 rounded-full bg-[#2A2F3A]"></span>
+                <span>⏳ ${formatGap(gap)} (${prev.endTime || prev.time} → ${item.time})</span>
+              </div>
+            `;
+          }
+        }
+
+        html += `
+          <div class="flex items-center justify-between gap-3 p-3 rounded-xl border transition ${isCurrent ? 'border-[#10B981] bg-[#10B981]/10' : 'border-[#2A2F3A] bg-[#1A1D24]'}">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full shrink-0 ${done ? 'bg-[#10B981]' : isCurrent ? 'bg-[#34D399] animate-pulse' : 'bg-[#64748B]'}"></span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-mono font-bold text-[#34D399]">${escapeHtml(item.endTime ? `${item.time} - ${item.endTime}` : item.time)}</span>
+                  ${isCurrent ? '<span class="px-2 py-0.5 rounded-full bg-[#10B981] text-[#0F1115] text-[10px] font-extrabold">AGORA</span>' : ''}
+                </div>
+                <p class="text-xs sm:text-sm font-semibold truncate ${done ? 'line-through text-[#64748B]' : 'text-[#F8FAFC]'}">${escapeHtml(item.title)}</p>
+              </div>
+            </div>
+          
+            <button type="button" onclick="openFocusTimer('${item.id}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#14171D] border border-[#2A2F3A] hover:border-[#10B981] text-[11px] font-semibold text-[#34D399]">▶ Foco</button>
+          </div>
+        `;
+      });
+
+      box.innerHTML = html;
+    }
+    // =====================================================================
+    // SUBTAREFAS / MICRO-PASSOS DENTRO DE CADA HÁBITO
+    // =====================================================================
+    let expandedHabitSubtasks = {};
+
+    function toggleHabitSubtasksPanel(routineId) {
+      expandedHabitSubtasks[routineId] = !expandedHabitSubtasks[routineId];
+      renderRoutineManager();
+    }
+
+    function addHabitSubtask(e, routineId) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+      const item = user.routines.find(r => r.id === routineId);
+      if (!item) return;
+
+      const input = document.getElementById(`subtask-input-${routineId}`);
+      const text = (input?.value || '').trim();
+      if (!text) return;
+
+      if (!Array.isArray(item.subtasks)) item.subtasks = [];
+      item.subtasks.push({
+        id: 'sub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        title: text.slice(0, 100),
+        done: false
+      });
+
+      expandedHabitSubtasks[routineId] = true;
+      saveCurrentUser(user);
+      renderRoutineManager();
+      renderDailyChecklist();
+    }
+
+    function toggleHabitSubtaskDone(routineId, subtaskId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const item = user.routines.find(r => r.id === routineId);
+      if (!item || !Array.isArray(item.subtasks)) return;
+
+      const sub = item.subtasks.find(s => s.id === subtaskId);
+      if (!sub) return;
+      sub.done = !sub.done;
+
+      saveCurrentUser(user);
+      renderRoutineManager();
+      renderDailyChecklist();
+    }
+
+    function removeHabitSubtask(routineId, subtaskId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const item = user.routines.find(r => r.id === routineId);
+      if (!item || !Array.isArray(item.subtasks)) return;
+
+      item.subtasks = item.subtasks.filter(s => s.id !== subtaskId);
+      saveCurrentUser(user);
+      renderRoutineManager();
+      renderDailyChecklist();
+    }
+    // =====================================================================
+    // INTEGRAÇÃO COM O BACK-END NODE/VERCEL (/api/chat e /api/auth)
+    // =====================================================================
+    let nexusCsrfToken = localStorage.getItem('nexus_csrf_token') || '';
+
+    async function callNexusAuthApi(payload) {
+      const res = await fetch('/api/auth', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Erro na autenticação (HTTP ${res.status})`);
+      }
+      if (data.csrfToken) {
+        nexusCsrfToken = data.csrfToken;
+        localStorage.setItem('nexus_csrf_token', data.csrfToken);
+      }
+      return data;
+    }
+
+    async function callNexusChatApi({ messages, context, model = 'gemini-3.5-flash-lite' }) {
+      const inviteCode = localStorage.getItem('nexus_invite_code') || '';
+      const headers = { 'Content-Type': 'application/json' };
+      if (inviteCode) headers['x-nexus-invite'] = inviteCode;
+      if (nexusCsrfToken) headers['x-csrf-token'] = nexusCsrfToken;
+
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ messages, context, model })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Erro no servidor /api/chat (HTTP ${res.status})`);
+      }
+      return data;
+    }

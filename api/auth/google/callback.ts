@@ -104,7 +104,12 @@ export default async function handler(req: any, res: any) {
       user = inserted[0];
     }
 
-    const { cookieHeader } = createSessionCookie(user);
+    const cookieHeader = createSessionCookie({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      provider: 'google'
+    });
     res.setHeader('Set-Cookie', [
       cookieHeader,
       'nexus_oauth_state=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0',
