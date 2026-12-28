@@ -784,32 +784,45 @@
 }
 
 /* Layout Blindado da Aba Faturas do Cartão */
+/* Layout Blindado da Aba Faturas do Cartão */
 #view-faturas {
   display: flex;
   flex-direction: column !important;
-  gap: 1.25rem;
+  gap: 1.5rem !important;
 }
 
 #view-faturas.hidden {
   display: none !important;
 }
 
-#view-faturas > .grid {
+#view-faturas .grid {
   display: grid !important;
-  grid-template-columns: 1fr !important;
+  grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
   gap: 1.25rem !important;
-  width: 100%;
+  width: 100% !important;
 }
 
+/* Card Verde Principal (Visão Geral + Meus Cartões) ocupa toda a largura no topo */
+#view-faturas .finance-hero-card,
+#view-faturas > .grid > div:nth-child(1) {
+  grid-column: 1 / -1 !important;
+  width: 100% !important;
+}
+
+/* Transações recentes (Esquerda embaixo) e Categorias (Direita embaixo) */
 @media (min-width: 1024px) {
-  #view-faturas > .grid {
-    grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
-  }
-  #view-faturas > .grid > div:first-child {
+  #view-faturas > .grid > div:nth-child(2) {
     grid-column: span 7 / span 7 !important;
   }
-  #view-faturas > .grid > div:last-child {
+  #view-faturas > .grid > div:nth-child(3) {
     grid-column: span 5 / span 5 !important;
+  }
+}
+
+@media (max-width: 1023px) {
+  #view-faturas > .grid > div:nth-child(2),
+  #view-faturas > .grid > div:nth-child(3) {
+    grid-column: 1 / -1 !important;
   }
 }
 
