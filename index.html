@@ -1224,9 +1224,9 @@
         </div>
 
         <!-- BLOCO SUPERIOR: VISÃO GERAL (GRÁFICO) + MEUS CARTÕES -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+       <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           <!-- ESQUERDA: VISÃO GERAL (LARANJA VIBRANTE) -->
-          <div class="lg:col-span-7 finance-hero-card rounded-3xl p-5 sm:p-6 text-white shadow-lg flex flex-col justify-between min-h-[290px]">
+         <div class="xl:col-span-7 min-w-0 finance-hero-card rounded-3xl p-5 sm:p-6 text-white shadow-lg flex flex-col justify-between min-h-[290px]">
             <div class="flex items-start justify-between gap-3">
               <div>
                 <div class="flex items-center gap-1.5 text-xs font-medium text-white/90 mb-1">
@@ -1255,7 +1255,7 @@
           </div>
 
           <!-- DIREITA: MEUS CARTÕES (OPCIONAL, SEM TRANSFERIR / SACAR) -->
-          <div class="lg:col-span-5 finance-hero-card rounded-3xl p-5 sm:p-6 text-white shadow-lg flex flex-col justify-between min-h-[290px]">
+          <div class="xl:col-span-5 min-w-0 finance-hero-card rounded-3xl p-5 sm:p-6 text-white shadow-lg flex flex-col justify-between min-h-[290px]">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2">
                 <span class="text-sm font-bold">Meus cartões</span>
@@ -1277,9 +1277,9 @@
         </div>
 
         <!-- BLOCO INFERIOR: TRANSAÇÕES RECENTES + CATEGORIAS -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
           <!-- ESQUERDA: TRANSAÇÕES RECENTES -->
-          <div class="lg:col-span-7 rounded-3xl p-5 sm:p-6 border shadow-sm space-y-4" style="background-color: var(--bg-card); color: var(--text-primary); border-color: var(--border-color);">
+          <div class="xl:col-span-7 min-w-0 rounded-3xl p-5 sm:p-6 border shadow-sm space-y-4" style="background-color: var(--bg-card); color: var(--text-primary); border-color: var(--border-color);">
             <div class="flex items-center justify-between gap-2">
               <div>
                 <h3 class="text-sm font-bold">Transações recentes</h3>
@@ -1292,7 +1292,7 @@
           </div>
 
           <!-- DIREITA: PERCENTUAL E TOTAL POR CATEGORIA -->
-          <div class="lg:col-span-5 grid grid-cols-2 gap-3.5 content-start" id="fin-category-cards"></div>
+          <div class="xl:col-span-5 min-w-0 grid grid-cols-2 gap-3.5 content-start" id="fin-category-cards"></div>
         </div>
       </section>
 
@@ -1929,8 +1929,8 @@
 
   <!-- MODAL: CONFIGURAÇÕES -->
   <div id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" class="hidden ux-modal-backdrop fixed inset-0 z-[80] bg-black/65 flex items-center justify-center p-2 sm:p-5">
-    <div class="ux-modal-panel settings-shell w-full max-w-4xl h-[88vh] rounded-3xl overflow-hidden shadow-2xl border flex flex-col md:flex-row" style="background-color: #F8F6F2; border-color: #DFDBD2; color: #1C2623;">
-      <div class="settings-nav w-full md:w-64 p-5 border-b md:border-b-0 md:border-r flex flex-col justify-between shrink-0" style="background-color: #EFECE6; border-color: #DFDBD2;">
+        <div class="ux-modal-panel settings-shell w-full max-w-4xl h-[88vh] rounded-3xl overflow-hidden shadow-2xl border flex flex-col md:flex-row" style="background-color: #14171D; border-color: #2A2F3A; color: #F8FAFC;">
+      <div class="settings-nav w-full md:w-64 p-5 border-b md:border-b-0 md:border-r flex flex-col justify-between shrink-0" style="background-color: #0F1115; border-color: #2A2F3A; color: #F8FAFC;">
         <div>
           <div class="flex items-center justify-between mb-1">
             <h2 id="settings-modal-title" class="font-editorial text-2xl font-semibold">Configurações</h2>
@@ -1957,12 +1957,12 @@
               <span>LGPD e termos</span>
             </button>
           </nav>
-        </div>
-        <button type="button" onclick="closeSettings()" class="hidden md:block w-full min-h-[38px] py-2.5 rounded-xl border text-xs font-semibold hover:bg-black/5" style="border-color: #CFCBC0;">Fechar painel (Esc)</button>
+                </div>
+        <button type="button" onclick="closeSettings()" class="hidden md:block w-full min-h-[38px] py-2.5 rounded-xl border text-xs font-semibold hover:bg-white/5 transition" style="background-color: #1A1D24; border-color: #2A2F3A; color: #F8FAFC;">Fechar painel (Esc)</button>
       </div>
 
-      <div class="settings-body flex-1 p-6 sm:p-8 overflow-y-auto relative">
-        <button type="button" onclick="closeSettings()" aria-label="Fechar painel de configurações" class="hidden md:flex absolute top-5 right-6 min-w-[36px] min-h-[36px] w-9 h-9 rounded-full items-center justify-center hover:bg-black/10 text-xl">&times;</button>
+      <div class="settings-body flex-1 p-6 sm:p-8 overflow-y-auto relative" style="background-color: #14171D; color: #F8FAFC;">
+        <button type="button" onclick="closeSettings()" aria-label="Fechar painel de configurações" class="hidden md:flex absolute top-5 right-6 min-w-[36px] min-h-[36px] w-9 h-9 rounded-full items-center justify-center hover:bg-white/10 text-[#94A3B8] hover:text-[#F8FAFC] text-xl transition">&times;</button>
         <div id="settings-content-area"></div>
       </div>
     </div>
