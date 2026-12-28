@@ -4944,18 +4944,31 @@ if (window.pdfjsLib) {
     // =========================================================================
     // 17. INICIALIZAÇÃO GLOBAL
     // =========================================================================
-    window.addEventListener('DOMContentLoaded', async () => {
+        window.addEventListener('DOMContentLoaded', async () => {
       migrateLocalStorageV3ToV4();
       applyPrefsToDOM();
       initGlobalTooltips();
       initScrollRevealAndParallax();
       setupStaticPwaAssets();
 
+      const params = new URLSearchParams(window.location.search);
+      const oauthStatus = params.get('oauth');
+      const authError = params.get('auth_error');
+      if (oauthStatus || authError) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+
       const serverUser = await hydrateAuthenticatedServerSession();
       if (serverUser || getCurrentUser()) {
         enterApp();
+        if (oauthStatus === 'google_ok') {
+          showToast(`Bem-vindo(a), ${serverUser?.name || 'Usuário'}!`, null, 'success');
+        }
       } else {
         goToLanding();
+        if (authError) {
+          showToast('Não foi possível concluir o login com o Google. Tente novamente.', null, 'error');
+        }
       }
     });
 

@@ -104,7 +104,7 @@ export default async function handler(req: any, res: any) {
       user = inserted[0];
     }
 
-    const cookieHeader = createSessionCookie({
+        const { cookieHeader } = createSessionCookie({
       id: user.id,
       email: user.email,
       name: user.name,
