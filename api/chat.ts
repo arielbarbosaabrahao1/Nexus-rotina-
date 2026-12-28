@@ -85,6 +85,67 @@ function buildSystemInstruction(ctx: RuntimeContextInput): string {
   return lines.join('\n');
 }
 
+const NEXUS_AGENT_TOOLS = [
+  {
+    functionDeclarations: [
+      {
+        name: 'create_habit',
+        description: 'Cria um novo hábito recorrente na Agenda de Rotina do usuário.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING', description: 'Nome claro da atividade (ex: Estudar Java, Academia).' },
+            time: { type: 'STRING', description: 'Horário de início no formato HH:MM (ex: 19:00).' },
+            daysOfWeek: {
+              type: 'ARRAY',
+              items: { type: 'INTEGER' },
+              description: 'Dias da semana de 0 (Domingo) a 6 (Sábado). Padrão Seg-Sex: [1,2,3,4,5].'
+            },
+            category: { type: 'STRING', description: 'Categoria: Geral, Estudos, Saúde, Exercícios ou Pessoal.' }
+          },
+          required: ['title', 'time']
+        }
+      },
+      {
+        name: 'complete_habit',
+        description: 'Marca um hábito existente na rotina de hoje como concluído.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            titleQuery: { type: 'STRING', description: 'Nome ou parte do nome do hábito a concluir.' }
+          },
+          required: ['titleQuery']
+        }
+      },
+      {
+        name: 'add_inbox_task',
+        description: 'Adiciona uma tarefa rápida avulsa na Caixa de Entrada do usuário.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING', description: 'Descrição curta da tarefa.' }
+          },
+          required: ['title']
+        }
+      },
+      {
+        name: 'register_expense',
+        description: 'Registra um gasto ou assinatura mensal na aba Faturas do Cartão.',
+        parameters: {
+          type: 'OBJECT',
+          properties: {
+            name: { type: 'STRING', description: 'Nome do estabelecimento, compra ou serviço (ex: Netflix, iFood, Mercado).' },
+            value: { type: 'NUMBER', description: 'Valor numérico em reais (ex: 45.90).' },
+            category: { type: 'STRING', description: 'Categoria: Mercado, Restaurantes, Roupas, Transporte, Esporte, Assinaturas ou Outros.' },
+            recurring: { type: 'BOOLEAN', description: 'True se for assinatura mensal recorrente.' }
+          },
+          required: ['name', 'value']
+        }
+      }
+    ]
+  }
+];
+
 export default async function handler(req: any, res: any) {
   const origin = req.headers.origin;
   if (origin === ALLOWED_ORIGIN) {
@@ -135,7 +196,7 @@ export default async function handler(req: any, res: any) {
 
   // Isolamento estrito pelo cookie de sessão validado (ignora qualquer ID livre do cliente)
   const session = readSessionFromRequest(req);
-  const authenticatedUserId = session?.userId || null;
+  const authenticatedUserId = session?.id || null;
 
   const start = Date.now();
 
@@ -219,6 +280,7 @@ export default async function handler(req: any, res: any) {
             parts: [{ text: buildSystemInstruction(context) }],
           },
           contents,
+          tools: NEXUS_AGENT_TOOLS,
           generationConfig: {
             temperature: 0.7,
             topP: 0.95,
@@ -247,11 +309,31 @@ export default async function handler(req: any, res: any) {
       return res.status(upstream?.status || 502).json({ error: safeError });
     }
 
-    const reply =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((p: { text?: string }) => p.text || '')
-        .join('')
-        .trim() || '';
+        const candidateParts = data?.candidates?.[0]?.content?.parts || [];
+    const fnCallPart = candidateParts.find((p: any) => p.functionCall);
+    const textReply = candidateParts
+      .map((p: { text?: string }) => p.text || '')
+      .join('')
+      .trim();
+
+    let toolCall: { name: string; args: any; summary: string } | null = null;
+    if (fnCallPart?.functionCall?.name) {
+      const fnName = String(fnCallPart.functionCall.name);
+      const fnArgs = fnCallPart.functionCall.args || {};
+      const summaries: Record<string, string> = {
+        create_habit: `Criar hábito "${fnArgs.title}" às ${fnArgs.time || '09:00'}`,
+        complete_habit: `Concluir hoje o hábito "${fnArgs.titleQuery}"`,
+        add_inbox_task: `Adicionar "${fnArgs.title}" à Caixa de Entrada`,
+        register_expense: `Registrar gasto "${fnArgs.name}" de R$ ${Number(fnArgs.value || 0).toFixed(2)} em Faturas`
+      };
+      toolCall = {
+        name: fnName,
+        args: fnArgs,
+        summary: summaries[fnName] || `Executar ${fnName}`
+      };
+    }
+
+    const reply = textReply || (toolCall ? `Preparei esta ação para você. Revise e autorize abaixo:` : '');
 
     if (!reply) {
       await logAppEvent({
@@ -277,7 +359,7 @@ export default async function handler(req: any, res: any) {
       metadata: { model, hasDocument: Boolean(context?.documentContext) },
     });
 
-    return res.status(200).json({ reply, model });
+    return res.status(200).json({ reply, model: usedModel, toolCall });
   } catch (err: any) {
     const safeCatch = String(err?.message || 'Erro interno no endpoint /api/chat.').replaceAll(apiKey, '***');
 

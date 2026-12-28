@@ -27,14 +27,19 @@ if (window.pdfjsLib) {
       logout: '/api/auth/logout'
     };
 
-    const ALLOWED_AGENT_TOOLS = new Set([
-      'create_task',
-      'update_task',
-      'complete_task',
-      'delete_task',
-      'update_daily_routine',
-      'register_habit'
-    ]);
+  const ALLOWED_AGENT_TOOLS = new Set([
+   'create_habit',
+   'complete_habit',
+   'add_inbox_task',
+   'register_expense',
+   'create_task',
+   'update_task',
+   'complete_task',
+   'delete_task',
+   'update_daily_routine',
+   'register_habit'
+ ]);
+
 
     const DEFAULT_BACKEND_CONFIG = {
       chatEndpoint: '/api/chat',
@@ -4169,7 +4174,7 @@ if (window.pdfjsLib) {
       };
     }
 
-    function authorizeProposedAgentAction(convId, msgIdx) {
+        function authorizeProposedAgentAction(convId, msgIdx) {
       const user = getCurrentUser();
       if (!user) return;
       const conv = user.conversations.find(c => c.id === convId);
@@ -4179,12 +4184,44 @@ if (window.pdfjsLib) {
       const pa = msg.proposedAction;
       if (!ALLOWED_AGENT_TOOLS.has(pa.tool)) return;
 
-      if (pa.tool === 'create_task' || pa.tool === 'register_habit') {
-        const title = String(pa.args.title || 'Nova tarefa').slice(0, 120);
+      if (pa.tool === 'create_habit' || pa.tool === 'create_task' || pa.tool === 'register_habit') {
+        const title = String(pa.args.title || 'Nova atividade').slice(0, 120);
         const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(pa.args.time || '')) ? pa.args.time : '09:00';
-        const daysOfWeek = Array.isArray(pa.args.daysOfWeek) && pa.args.daysOfWeek.length ? pa.args.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
-        user.routines.push({ id: 'rot_' + Date.now(), title, time, endTime: '', daysOfWeek });
+        const daysOfWeek = Array.isArray(pa.args.daysOfWeek) && pa.args.daysOfWeek.length ? pa.args.daysOfWeek : [1, 2, 3, 4, 5];
+        const category = String(pa.args.category || 'Geral');
+        user.routines.push({ id: 'rot_' + Date.now(), title, time, endTime: '', daysOfWeek, category });
         user.routines.sort((a, b) => a.time.localeCompare(b.time));
+      } else if (pa.tool === 'complete_habit' || pa.tool === 'complete_task') {
+        const q = normalizeText(pa.args.titleQuery || pa.args.title || '');
+        const target = user.routines.find(r => normalizeText(r.title).includes(q));
+        if (target) {
+          if (!user.logs[activeDateStr]) user.logs[activeDateStr] = {};
+          user.logs[activeDateStr][target.id] = true;
+        }
+      } else if (pa.tool === 'add_inbox_task') {
+        const title = String(pa.args.title || '').trim().slice(0, 120);
+        if (title) {
+          if (!Array.isArray(user.inboxTasks)) user.inboxTasks = [];
+          user.inboxTasks.unshift({ id: 'inb_' + Date.now(), title, done: false, createdAt: new Date().toISOString() });
+        }
+      } else if (pa.tool === 'register_expense') {
+        const name = String(pa.args.name || 'Gasto').trim().slice(0, 80);
+        const value = Math.max(0.01, Number(pa.args.value) || 0);
+        const brand = detectBrandFromText(name);
+        const category = brand ? brand.cat : (pa.args.category || 'Outros');
+        const recurring = Boolean(pa.args.recurring || brand?.cat === 'Assinaturas');
+        financeData.transactions.unshift({
+          id: 'tx_' + Date.now(),
+          name,
+          value,
+          month: new Date().getMonth(),
+          category,
+          recurring,
+          dateStr: new Date().toLocaleDateString('pt-BR'),
+          brandKey: brand ? brand.key : null
+        });
+        saveFinanceData();
+        renderFinanceUI();
       }
 
       pa.status = 'executed';
@@ -4199,7 +4236,7 @@ if (window.pdfjsLib) {
       renderRoutineManager();
       renderDailyChecklist();
       refreshAnalyticsViews();
-      showToast('Ação autorizada e aplicada à sua rotina!', null, 'success');
+      showToast('Ação autorizada e executada pelo Agente Gemini!', null, 'success');
     }
 
     function cancelProposedAgentAction(convId, msgIdx) {

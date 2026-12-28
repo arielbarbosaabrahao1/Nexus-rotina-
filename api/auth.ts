@@ -60,7 +60,7 @@ export default async function handler(req: any, res: any) {
       `;
 
       const user = inserted[0];
-      const { cookieHeader, csrfToken } = createSessionCookie(user);
+      const { cookieHeader, csrfToken } = createSessionCookie({ id: user.id, email: user.email, name: user.name })
       res.setHeader('Set-Cookie', cookieHeader);
 
       await logAppEvent({
@@ -93,7 +93,8 @@ export default async function handler(req: any, res: any) {
       }
 
       const { password_hash, ...safeUser } = found[0];
-      const { cookieHeader, csrfToken } = createSessionCookie(safeUser);
+      const { cookieHeader, csrfToken } = createSessionCookie({ id: safeUser.id, email: safeUser.email, name: safeUser.name })
+
       res.setHeader('Set-Cookie', cookieHeader);
 
       await logAppEvent({
