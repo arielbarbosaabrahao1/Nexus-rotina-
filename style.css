@@ -747,3 +747,38 @@
 #new-routine-days input:checked + span {
   border-color: #10B981 !important;
 }
+
+/* Correção de contraste do Modal de Configurações */
+#settings-modal aside {
+  background-color: #14171D !important;
+  border-color: #2A2F3A !important;
+  color: #F8FAFC !important;
+}
+
+#settings-modal .settings-nav-btn {
+  color: #94A3B8 !important;
+}
+
+#settings-modal .settings-nav-btn:hover {
+  background-color: #1A1D24 !important;
+  color: #F8FAFC !important;
+}
+
+#settings-modal .settings-nav-btn.active {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+  color: #34D399 !important;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+#settings-modal .settings-card {
+  background-color: #14171D !important;
+  border-color: #2A2F3A !important;
+  color: #F8FAFC !important;
+}
+
+#settings-modal input,
+#settings-modal select {
+  background-color: #0F1115 !important;
+  border-color: #2A2F3A !important;
+  color: #F8FAFC !important;
+}

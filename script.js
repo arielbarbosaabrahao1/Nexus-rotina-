@@ -2009,6 +2009,7 @@ if (window.pdfjsLib) {
       stopVoiceLiveSession();
       stopActiveChatGeneration();
       clearActiveSession();
+      financeData = { monthlyBudget: 2000, card: null, transactions: [] };
       closeSettings();
       if (reminderMonitorInterval) {
         clearInterval(reminderMonitorInterval);
@@ -2206,8 +2207,9 @@ if (window.pdfjsLib) {
       if (!user) {
         goToLanding();
         return;
+      financeData = loadFinanceData();
       }
-
+      
       document.getElementById('landing-screen').classList.add('hidden');
       document.getElementById('auth-screen').classList.add('hidden');
       document.getElementById('app-screen').classList.remove('hidden');
@@ -4107,7 +4109,7 @@ if (window.pdfjsLib) {
                 routineSummary,
                 activeProject: activeProj ? { name: activeProj.name, instructions: activeProj.instructions } : null,
                 documentContext: attachment?.extractedText
-                  ? { fileName: attachment.name, kind: attachment.type || 'documento', content: attachment.extractedText.slice(0, 15000) }
+                  ? { fileName: attachment.name, kind: attachment.type || 'documento', content: attachment.extractedText.slice(0, 45000) }
                   : null,
                 attachmentNote: attachment && !attachment.extractedText ? `Anexo: ${attachment.name}` : null
               }
@@ -4356,7 +4358,7 @@ if (window.pdfjsLib) {
       document.querySelectorAll('.settings-nav-btn').forEach(btn => {
         const active = btn.dataset.stab === tab;
         btn.classList.toggle('active', active);
-        btn.style.backgroundColor = active ? '#E2DDD3' : 'transparent';
+        btn.style.backgroundColor = '';
         btn.style.fontWeight = active ? '700' : '500';
       });
 
@@ -4698,9 +4700,15 @@ if (window.pdfjsLib) {
       Outros: { icon: '💳', color: 'bg-zinc-100 text-zinc-700' }
     };
 
+     function getFinanceStorageKeyForCurrentUser() {
+      const email = getActiveSessionEmail();
+      return email ? `${STORAGE_KEY_FIN}_${email}` : STORAGE_KEY_FIN;
+    }
+
     function loadFinanceData() {
       try {
-        const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY_FIN) || 'null');
+        const key = getFinanceStorageKeyForCurrentUser();
+        const parsed = JSON.parse(localStorage.getItem(key) || 'null');
         if (parsed && Array.isArray(parsed.transactions)) return parsed;
       } catch {}
       return {
@@ -4710,8 +4718,9 @@ if (window.pdfjsLib) {
       };
     }
 
-    function saveFinanceData() {
-      localStorage.setItem(STORAGE_KEY_FIN, JSON.stringify(financeData));
+   function saveFinanceData() {
+      const key = getFinanceStorageKeyForCurrentUser();
+      localStorage.setItem(key, JSON.stringify(financeData));
     }
 
     function detectBrandFromText(text) {
@@ -4763,20 +4772,28 @@ if (window.pdfjsLib) {
       closeAnimatedModal('expense-modal');
     }
 
-    function handleAddExpense(e) {
+      function handleAddExpense(e) {
       e.preventDefault();
-      const name = document.getElementById('exp-name').value.trim();
+      const name = document.getElementById('exp-name').value.trim().slice(0, 60);
       const value = parseFloat(document.getElementById('exp-value').value);
       const month = Number(document.getElementById('exp-month').value);
       const category = document.getElementById('exp-category').value;
       const recurring = document.getElementById('exp-recurring').checked;
-      if (!name || isNaN(value) || value <= 0) return;
+
+      if (!name || isNaN(value) || value <= 0) {
+        showToast('Informe um nome e um valor válido.', null, 'warning');
+        return;
+      }
+      if (value > 1000000) {
+        showToast('O valor máximo permitido por lançamento é R$ 1.000.000,00.', null, 'warning');
+        return;
+      }
 
       const brand = detectBrandFromText(name);
       financeData.transactions.unshift({
         id: 'tx_' + Date.now(),
         name,
-        value,
+        value: Math.round(value * 100) / 100,
         month,
         category,
         recurring,
@@ -4798,11 +4815,12 @@ if (window.pdfjsLib) {
 
     function openCardModal(ev = null) {
       if (financeData.card) {
-        document.getElementById('card-holder').value = financeData.card.holder;
-        document.getElementById('card-last4').value = financeData.card.last4;
-        document.getElementById('card-expiry').value = financeData.card.expiry;
-        document.getElementById('card-brand').value = financeData.card.brand;
+        document.getElementById('card-holder').value = financeData.card.holder || '';
+        document.getElementById('card-brand').value = financeData.card.brand || 'VISA';
         document.getElementById('card-limit').value = financeData.card.limit || '';
+      } else {
+        document.getElementById('card-holder').value = '';
+        document.getElementById('card-limit').value = '';
       }
       openAnimatedModal('card-modal', ev);
     }
@@ -4811,20 +4829,27 @@ if (window.pdfjsLib) {
       closeAnimatedModal('card-modal');
     }
 
-    function handleSaveCard(e) {
+     function handleSaveCard(e) {
       e.preventDefault();
-      const holder = document.getElementById('card-holder').value.trim().toUpperCase();
-      const last4 = document.getElementById('card-last4').value.trim();
-      const expiry = document.getElementById('card-expiry').value.trim();
+      const holder = document.getElementById('card-holder').value.trim().toUpperCase().slice(0, 40);
       const brand = document.getElementById('card-brand').value;
-      const limit = parseFloat(document.getElementById('card-limit').value) || 2000;
+      const limit = parseFloat(document.getElementById('card-limit').value);
 
-      financeData.card = { holder, last4, expiry, brand, limit };
-      financeData.monthlyBudget = limit;
+      if (!holder) {
+        showToast('Informe o nome ou apelido do cartão.', null, 'warning');
+        return;
+      }
+      if (isNaN(limit) || limit <= 0 || limit > 1000000) {
+        showToast('O limite mensal deve estar entre R$ 1,00 e R$ 1.000.000,00.', null, 'warning');
+        return;
+      }
+
+      financeData.card = { holder, brand, limit: Math.round(limit * 100) / 100 };
+      financeData.monthlyBudget = financeData.card.limit;
       saveFinanceData();
       closeCardModal();
       renderFinanceUI();
-      showToast('Cartão salvo localmente!', null, 'success');
+      showToast('Cartão salvo com segurança (sem dados sensíveis)!', null, 'success');
     }
 
     function removeSavedCard() {
@@ -4878,7 +4903,6 @@ if (window.pdfjsLib) {
       if (financeData.card) {
         countBadge.textContent = '1';
         remBtn.classList.remove('hidden');
-        const formattedExpiry = escapeHtml(financeData.card.expiry).replace('/', ' / ');
         cardSlot.innerHTML = `
           <div class="relative mx-auto max-w-[330px] pt-2">
             <div class="card-stack-back-1 absolute inset-x-4 top-0 bottom-4 rounded-2xl"></div>
@@ -4895,16 +4919,16 @@ if (window.pdfjsLib) {
                 </div>
                 <span class="font-black italic tracking-tight text-lg text-zinc-900">${escapeHtml(financeData.card.brand)}</span>
               </div>
-              <p class="font-mono text-base sm:text-lg font-semibold tracking-[0.2em] text-zinc-900 mb-5">•••• •••• ${escapeHtml(financeData.card.last4)}</p>
+              <p class="font-mono text-xs sm:text-sm font-semibold tracking-wider text-zinc-700 mb-5">CARTÃO VIRTUAL • PROTEGIDO</p>
               <div class="flex items-end justify-between text-[11px]">
                 <div>
                   <span class="text-zinc-400 font-semibold block text-[9px] tracking-wider uppercase">Titular</span>
                   <span class="font-bold text-zinc-900 tracking-wide">${escapeHtml(financeData.card.holder)}</span>
                 </div>
                 <div class="text-right">
-                  <span class="text-zinc-400 font-semibold block text-[9px] tracking-wider uppercase">Válido até</span>
-                  <span class="font-mono font-bold text-zinc-900">${formattedExpiry}</span>
-                </div>
+                <span class="text-zinc-400 font-semibold block text-[9px] tracking-wider uppercase">Limite mensal</span>
+                <span class="font-mono font-bold text-zinc-900">${formatBRL(financeData.card.limit)}</span>
+               </div>
               </div>
             </div>
           </div>

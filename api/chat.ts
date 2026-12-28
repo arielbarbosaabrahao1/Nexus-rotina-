@@ -76,7 +76,7 @@ function buildSystemInstruction(ctx: RuntimeContextInput): string {
   if (ctx?.documentContext && ctx.documentContext.content) {
     lines.push(
       `\n[DOCUMENTO ANEXADO: "${String(ctx.documentContext.fileName || '').slice(0, 100)}" (${String(ctx.documentContext.kind || '').slice(0, 30)})]`,
-      `Conteúdo extraído:\n"""\n${String(ctx.documentContext.content).slice(0, 15000)}\n"""`
+      `Conteúdo extraído:\n"""\n${String(ctx.documentContext.content).slice(0, 45000)}\n"""`
     );
   } else if (ctx?.attachmentNote) {
     lines.push(`\n[ANEXO]: ${String(ctx.attachmentNote).slice(0, 500)}`);

@@ -1232,9 +1232,9 @@
                 <div class="flex items-center gap-1.5 text-xs font-medium text-white/90 mb-1">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
                   <span>Visão geral (Total gasto)</span>
-                </div>
+                <div class="min-w-0 flex-1"></div>
                 <div class="flex flex-wrap items-baseline gap-2.5">
-                  <p id="fin-total-value" class="text-3xl sm:text-4xl font-extrabold tracking-tight">R$ 0,00</p>
+                  <p id="fin-total-value" class="text-2xl sm:text-4xl font-extrabold tracking-tight truncate max-w-full">R$ 0,00</p>
                   <span id="fin-pct-badge" class="px-2.5 py-0.5 rounded-full bg-white/20 text-[11px] font-semibold backdrop-blur-sm">0% do orçamento</span>
                 </div>
               </div>
@@ -1499,16 +1499,7 @@
           <label class="block font-semibold mb-1" for="card-holder">Nome do titular</label>
           <input id="card-holder" type="text" required placeholder="Ex: LUCAS PRADO" class="w-full px-3.5 py-2.5 rounded-xl border uppercase outline-none focus:border-orange-500" style="background-color: var(--bg-input); color: var(--text-primary); border-color: var(--border-color);" />
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block font-semibold mb-1" for="card-last4">Últimos 4 dígitos</label>
-            <input id="card-last4" type="text" maxlength="4" pattern="\d{4}" required placeholder="4827" class="w-full px-3.5 py-2.5 rounded-xl border outline-none focus:border-orange-500" style="background-color: var(--bg-input); color: var(--text-primary); border-color: var(--border-color);" />
-          </div>
-          <div>
-            <label class="block font-semibold mb-1" for="card-expiry">Validade (MM/AA)</label>
-            <input id="card-expiry" type="text" maxlength="5" required placeholder="10/28" class="w-full px-3.5 py-2.5 rounded-xl border outline-none focus:border-orange-500" style="background-color: var(--bg-input); color: var(--text-primary); border-color: var(--border-color);" />
-          </div>
-        </div>
+        
         <div class="grid grid-cols-2 gap-3">
           <div>
             <label class="block font-semibold mb-1" for="card-brand">Bandeira</label>
@@ -1521,7 +1512,7 @@
           </div>
           <div>
             <label class="block font-semibold mb-1" for="card-limit">Limite mensal (R$)</label>
-            <input id="card-limit" type="number" min="0" step="10" placeholder="2000" class="w-full px-3.5 py-2.5 rounded-xl border outline-none focus:border-orange-500" style="background-color: var(--bg-input); color: var(--text-primary); border-color: var(--border-color);" />
+            <input id="card-limit" type="number" min="1" max="1000000" step="0.01" placeholder="2000" class="w-full px-3.5 py-2.5 rounded-xl border outline-none focus:border-orange-500" style="background-color: var(--bg-input); color: var(--text-primary); border-color: var(--border-color);" />
           </div>
         </div>
       </div>
