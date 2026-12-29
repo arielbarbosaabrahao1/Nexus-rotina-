@@ -3441,7 +3441,169 @@ if (window.pdfjsLib) {
       URL.revokeObjectURL(url);
       showToast('Calendário .ics exportado no próximo dia válido!', null, 'success');
     }
+        // =========================================================================
+    // MOTOR DE LINGUAGEM NATURAL PARA CAPTURA RÁPIDA DE HÁBITOS (ESTILO TODOIST)
+    // =========================================================================
+    function parseNaturalLanguageRoutine(rawInput) {
+      const original = String(rawInput || '').trim();
+      if (!original) return null;
 
+      let working = original;
+      let startTime = '08:00';
+      let endTime = '';
+      let hasExplicitTime = false;
+
+      // 1. Detecta intervalo de horário (ex: "das 14:00 às 15:30" ou "14h as 15h")
+      const rangeRegex = /\b(?:das?\s*)?([01]?\d|2[0-3])(?:[:h]([0-5]\d))?\s*(?:às|as|-|até|ate)\s*([01]?\d|2[0-3])(?:[:h]([0-5]\d))?\b/i;
+      const rangeMatch = working.match(rangeRegex);
+      if (rangeMatch) {
+        startTime = `${String(rangeMatch[1]).padStart(2, '0')}:${rangeMatch[2] || '00'}`;
+        endTime = `${String(rangeMatch[3]).padStart(2, '0')}:${rangeMatch[4] || '00'}`;
+        hasExplicitTime = true;
+        working = working.replace(rangeMatch[0], ' ');
+      } else {
+        // Detecta horário único (ex: "19:30", "às 19h30", "18h", "às 9")
+        const singleTimeRegex = /\b(?:às|as)?\s*([01]?\d|2[0-3])(?:[:h]([0-5]\d)|h)\b/i;
+        const singleMatch = working.match(singleTimeRegex);
+        if (singleMatch) {
+          startTime = `${String(singleMatch[1]).padStart(2, '0')}:${singleMatch[2] || '00'}`;
+          hasExplicitTime = true;
+          working = working.replace(singleMatch[0], ' ');
+        } else {
+          const atHourRegex = /\b(?:às|as)\s+([01]?\d|2[0-3])\b/i;
+          const atMatch = working.match(atHourRegex);
+          if (atMatch) {
+            startTime = `${String(atMatch[1]).padStart(2, '0')}:00`;
+            hasExplicitTime = true;
+            working = working.replace(atMatch[0], ' ');
+          }
+        }
+      }
+
+      // 2. Detecta dias da semana em português
+      const detectedDays = new Set();
+      const norm = normalizeText(working);
+
+      if (/\b(todo(s)? (os )?dia(s)?|diariamente|todos dias)\b/.test(norm)) {
+        [0, 1, 2, 3, 4, 5, 6].forEach(d => detectedDays.add(d));
+      }
+      if (/\b(segunda a sexta|seg a sex|dias uteis|dia util)\b/.test(norm)) {
+        [1, 2, 3, 4, 5].forEach(d => detectedDays.add(d));
+      }
+      if (/\b(fim de semana|finais de semana|fds)\b/.test(norm)) {
+        [0, 6].forEach(d => detectedDays.add(d));
+      }
+      if (/\bhoje\b/.test(norm)) {
+        detectedDays.add(new Date().getDay());
+      }
+      if (/\bamanha\b/.test(norm)) {
+        detectedDays.add((new Date().getDay() + 1) % 7);
+      }
+
+      const dayTokens = [
+        { rx: /\b(domingo(s)?|dom)\b/gi, idx: 0 },
+        { rx: /\b(segunda(-feira)?(s)?|seg)\b/gi, idx: 1 },
+        { rx: /\b(terca(-feira)?(s)?|ter)\b/gi, idx: 2 },
+        { rx: /\b(quarta(-feira)?(s)?|qua)\b/gi, idx: 3 },
+        { rx: /\b(quinta(-feira)?(s)?|qui)\b/gi, idx: 4 },
+        { rx: /\b(sexta(-feira)?(s)?|sex)\b/gi, idx: 5 },
+        { rx: /\b(sabado(s)?|sab)\b/gi, idx: 6 }
+      ];
+
+      dayTokens.forEach(dt => {
+        if (dt.rx.test(normalizeText(working))) {
+          detectedDays.add(dt.idx);
+        }
+      });
+
+      // Remove expressões temporais do título limpo
+      working = working
+        .replace(/\b(todo(s)? (os )?dia(s)?|diariamente|segunda a sexta|seg a sex|dias uteis|fim de semana|finais de semana|fds|hoje|amanhã|amanha)\b/gi, ' ')
+        .replace(/\b(de\s+)?(domingo(s)?|dom|segunda(-feira)?(s)?|seg|terça(-feira)?(s)?|terca(-feira)?(s)?|ter|quarta(-feira)?(s)?|qua|quinta(-feira)?(s)?|qui|sexta(-feira)?(s)?|sex|sábado(s)?|sabado(s)?|sab)\b/gi, ' ')
+        .replace(/\s+(e|,|de|na|no|nos|nas)\s*$/gi, ' ')
+        .replace(/^\s*(e|,|de|na|no)\s+/gi, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
+      const cleanTitle = (working || original).slice(0, 120);
+      const finalTitle = cleanTitle.charAt(0).toUpperCase() + cleanTitle.slice(1);
+      const daysOfWeek = detectedDays.size > 0 ? Array.from(detectedDays).sort((a, b) => a - b) : [1, 2, 3, 4, 5];
+
+      // 3. Infere categoria automaticamente
+      const tNorm = normalizeText(finalTitle);
+      let category = 'Geral';
+      if (/estud|ler|livr|java|python|sql|faculd|aula|curso|prova|ingles/.test(tNorm)) category = 'Estudos';
+      else if (/trein|academ|corr|caminh|agua|hidrat|medic|remed|dorm|sono/.test(tNorm)) category = 'Saúde';
+      else if (/trabalh|reuni|projet|codigo|deploy|cliente/.test(tNorm)) category = 'Trabalho';
+
+      return {
+        title: finalTitle,
+        time: startTime,
+        endTime,
+        hasExplicitTime,
+        daysOfWeek,
+        category
+      };
+    }
+
+    function previewNaturalLanguageRoutine(val) {
+      const box = document.getElementById('nl-quick-preview');
+      if (!box) return;
+      const parsed = parseNaturalLanguageRoutine(val);
+      if (!parsed) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+
+      const dayNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+      const daysLabel = parsed.daysOfWeek.length === 7
+        ? 'Todos os dias'
+        : parsed.daysOfWeek.map(d => dayNames[d]).join(', ');
+
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <span class="text-[#64748B] font-semibold">Prévia:</span>
+        <span class="px-2 py-0.5 rounded-md bg-[#1A1D24] border border-[#2A2F3A] text-[#F8FAFC] font-bold">${escapeHtml(parsed.title)}</span>
+        <span class="px-2 py-0.5 rounded-md bg-[#10B981]/15 border border-[#10B981]/30 text-[#34D399] font-mono font-bold">⏰ ${escapeHtml(parsed.time)}${parsed.endTime ? `–${escapeHtml(parsed.endTime)}` : ''}</span>
+        <span class="px-2 py-0.5 rounded-md bg-[#1A1D24] border border-[#2A2F3A] text-[#94A3B8] font-medium">📅 ${escapeHtml(daysLabel)}</span>
+        <span class="px-2 py-0.5 rounded-md bg-[#1A1D24] border border-[#2A2F3A] text-[#94A3B8]">🏷️ ${escapeHtml(parsed.category)}</span>
+      `;
+    }
+
+    function handleNaturalLanguageQuickAdd(e) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      const input = document.getElementById('nl-quick-input');
+      const preview = document.getElementById('nl-quick-preview');
+      if (!user || !input) return;
+
+      const parsed = parseNaturalLanguageRoutine(input.value);
+      if (!parsed || !parsed.title) return;
+
+      user.routines.push({
+        id: 'rot_' + Date.now(),
+        title: parsed.title,
+        time: parsed.time,
+        endTime: parsed.endTime,
+        daysOfWeek: parsed.daysOfWeek,
+        category: parsed.category
+      });
+      user.routines.sort((a, b) => a.time.localeCompare(b.time));
+      saveCurrentUser(user);
+
+      input.value = '';
+      if (preview) {
+        preview.classList.add('hidden');
+        preview.innerHTML = '';
+      }
+
+      renderRoutineManager();
+      renderDailyChecklist();
+      refreshAnalyticsViews();
+      pulseChangeAwareness('toggle-checklist-btn');
+      showToast(`"${parsed.title}" criado às ${parsed.time}!`, null, 'success');
+    }
 
     // =========================================================================
     // 11. TREINO ADAPTADO À DOR & MOTOR NUTRICIONAL COM ALÉRGENOS
