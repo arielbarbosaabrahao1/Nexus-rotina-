@@ -4130,16 +4130,24 @@ if (window.pdfjsLib) {
       }
     }
 
-    function activateStreakFreezeForDate(targetIso = null) {
+        function activateStreakFreezeForDate(targetIso = null) {
       const user = getCurrentUser();
       if (!user) return;
       ensureUserWeeklyStreakShield(user);
 
       const iso = targetIso || activeDateStr || getLocalDateISO();
-      if (user.streakFreezeDates.includes(iso)) {
-        showToast(`O dia ${formatDisplayDate(iso)} já está protegido com Escudo!`, null, 'info');
+      const idx = user.streakFreezeDates.indexOf(iso);
+
+      // Se o dia já estiver protegido, clicar novamente cancela e devolve o escudo
+      if (idx !== -1) {
+        user.streakFreezeDates.splice(idx, 1);
+        user.streakFreezeAvailable = Math.min(2, (user.streakFreezeAvailable || 0) + 1);
+        saveCurrentUser(user);
+        refreshAnalyticsViews();
+        showToast(`Proteção removida de ${formatDisplayDate(iso)}. Seu escudo foi devolvido!`, null, 'info');
         return;
       }
+
       if ((user.streakFreezeAvailable || 0) <= 0) {
         showToast('Você não tem escudos disponíveis esta semana. Um novo escudo chega na próxima segunda-feira!', null, 'warning');
         return;
@@ -4149,10 +4157,10 @@ if (window.pdfjsLib) {
       user.streakFreezeDates.push(iso);
       saveCurrentUser(user);
       refreshAnalyticsViews();
-      showToast(`🛡️ Escudo ativado para ${formatDisplayDate(iso)}! Sua sequência está protegida.`, null, 'success');
+      showToast(`🛡️ Escudo ativado para ${formatDisplayDate(iso)}! Clique novamente se quiser desfazer.`, null, 'success');
     }
 
-    function renderConsistencyHeatmapAndShield(user) {
+       function renderConsistencyHeatmapAndShield(user) {
       const gridBox = document.getElementById('painel-consistency-heatmap');
       const countEl = document.getElementById('streak-freeze-count');
       const statusEl = document.getElementById('streak-freeze-status');
@@ -4168,22 +4176,34 @@ if (window.pdfjsLib) {
       if (countEl) countEl.textContent = String(user.streakFreezeAvailable ?? 1);
       if (statusEl) {
         statusEl.textContent = isTargetProtected
-          ? `✓ ${formatDisplayDate(targetIso)} protegido com escudo`
-          : `Protege ${formatDisplayDate(targetIso)} sem quebrar sua sequência`;
+          ? `✓ ${formatDisplayDate(targetIso)} protegido (renova toda segunda-feira)`
+          : `Protege ${formatDisplayDate(targetIso)} • +1 escudo toda segunda`;
       }
       if (btnEl) {
-        btnEl.disabled = isTargetProtected || (user.streakFreezeAvailable || 0) <= 0;
-        btnEl.textContent = isTargetProtected ? '✓ Protegido' : `Proteger ${formatDisplayDate(targetIso).slice(0, 5)}`;
-        btnEl.style.opacity = btnEl.disabled ? '0.55' : '1';
+        if (isTargetProtected) {
+          btnEl.disabled = false;
+          btnEl.textContent = `Remover escudo (${formatDisplayDate(targetIso).slice(0, 5)})`;
+          btnEl.style.opacity = '1';
+        } else {
+          btnEl.disabled = (user.streakFreezeAvailable || 0) <= 0;
+          btnEl.textContent = `Proteger ${formatDisplayDate(targetIso).slice(0, 5)}`;
+          btnEl.style.opacity = btnEl.disabled ? '0.55' : '1';
+        }
       }
 
-      // Gera matriz de 12 semanas (84 dias) alinhada até o sábado da semana atual
+      // Janela móvel real de 84 dias (12 semanas exatas) terminando HOJE no mundo real
+      // Amanhã, tanto o início quanto o fim avançam 1 dia real automaticamente
       const today = parseLocalDate(getLocalDateISO());
-      const endOfGrid = new Date(today);
-      endOfGrid.setDate(today.getDate() + (6 - today.getDay()));
+      const startOfGrid = new Date(today);
+      startOfGrid.setDate(today.getDate() - 83);
 
-      const startOfGrid = new Date(endOfGrid);
-      startOfGrid.setDate(endOfGrid.getDate() - 83);
+      // Os 7 dias da semana alinhados exatamente às 7 linhas da janela móvel
+      const rowWeekdays = [];
+      for (let r = 0; r < 7; r++) {
+        const d = new Date(startOfGrid);
+        d.setDate(startOfGrid.getDate() + r);
+        rowWeekdays.push(WEEKDAY_SHORT[d.getDay()]);
+      }
 
       const weeks = [];
       let activeDaysCount = 0;
@@ -4191,52 +4211,101 @@ if (window.pdfjsLib) {
 
       for (let w = 0; w < 12; w++) {
         const col = [];
-        for (let d = 0; d < 7; d++) {
+        for (let r = 0; r < 7; r++) {
           const iso = getLocalDateISO(cursor);
-          const isFuture = cursor > today;
-          const st = isFuture ? { done: 0, total: 0, pct: 0 } : getCompletionStatsForDate(user, iso);
+          const st = getCompletionStatsForDate(user, iso);
           const shielded = freezeSet.has(iso);
-          if (!isFuture && ((st.total > 0 && st.done > 0) || shielded)) {
+          const isToday = iso === getLocalDateISO(today);
+          const isSelected = iso === targetIso;
+          const dayNumber = String(cursor.getDate()).padStart(2, '0');
+          const monthLabel = cursor.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '');
+
+          if ((st.total > 0 && st.done > 0) || shielded) {
             activeDaysCount++;
           }
-          col.push({ iso, isFuture, st, shielded, weekday: WEEKDAY_SHORT[d] });
+
+          col.push({
+            iso,
+            st,
+            shielded,
+            isToday,
+            isSelected,
+            dayNumber,
+            monthLabel,
+            weekday: WEEKDAY_SHORT[cursor.getDay()]
+          });
           cursor.setDate(cursor.getDate() + 1);
         }
         weeks.push(col);
       }
 
       if (summaryEl) {
-        summaryEl.textContent = `${activeDaysCount} dia${activeDaysCount === 1 ? '' : 's'} ativo${activeDaysCount === 1 ? '' : 's'} nas últimas 12 semanas`;
+        summaryEl.textContent = `${activeDaysCount} dia${activeDaysCount === 1 ? '' : 's'} ativo${activeDaysCount === 1 ? '' : 's'} (${formatDisplayDate(getLocalDateISO(startOfGrid)).slice(0, 5)} até hoje)`;
       }
 
-      const getCellClass = (cell) => {
-        if (cell.isFuture) return 'bg-transparent border border-dashed border-[#2A2F3A]/40 opacity-30';
-        if (cell.shielded) return 'bg-sky-400 border border-sky-300 shadow-sm';
-        if (cell.st.total === 0 || cell.st.done === 0) return 'bg-[#1A1D24] border border-[#2A2F3A]';
-        if (cell.st.pct >= 100) return 'bg-[#10B981] border border-[#34D399] shadow-sm';
-        if (cell.st.pct >= 80) return 'bg-[#10B981]/75 border border-[#10B981]';
-        if (cell.st.pct >= 40) return 'bg-[#10B981]/50 border border-[#10B981]/60';
-        return 'bg-[#10B981]/25 border border-[#10B981]/40';
+      const getCellStyle = (cell) => {
+        if (cell.shielded) {
+          return 'bg-sky-400 border-sky-200 text-slate-950 font-extrabold shadow-sm';
+        }
+        if (cell.st.total === 0 || cell.st.done === 0) {
+          return 'bg-[#1A1D24] border-[#2A2F3A] text-[#64748B] font-medium';
+        }
+        if (cell.st.pct >= 100) {
+          return 'bg-[#10B981] border-[#34D399] text-slate-950 font-extrabold shadow-sm';
+        }
+        if (cell.st.pct >= 80) {
+          return 'bg-[#10B981]/75 border-[#10B981] text-white font-bold';
+        }
+        if (cell.st.pct >= 40) {
+          return 'bg-[#10B981]/50 border-[#10B981]/70 text-white font-semibold';
+        }
+        return 'bg-[#10B981]/25 border-[#10B981]/50 text-[#CBD5E1] font-semibold';
       };
 
       gridBox.innerHTML = `
-        <div class="inline-flex items-start gap-2 min-w-max">
-          <div class="grid grid-rows-7 gap-1.5 text-[10px] font-semibold pr-1 pt-0.5" style="color: var(--text-secondary);">
-            <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
-          </div>
-          <div class="grid grid-cols-12 gap-1.5">
-            ${weeks.map(col => `
-              <div class="grid grid-rows-7 gap-1.5">
-                ${col.map(cell => {
-                  const tip = cell.isFuture
-                    ? `${cell.weekday}, ${formatDisplayDate(cell.iso)} (futuro)`
-                    : cell.shielded
-                      ? `🛡️ ${cell.weekday}, ${formatDisplayDate(cell.iso)} — Protegido com Escudo`
-                      : `${cell.weekday}, ${formatDisplayDate(cell.iso)} — ${cell.st.pct}% (${cell.st.done}/${cell.st.total})`;
-                  return `<button type="button" ${cell.isFuture ? 'disabled' : `onclick="handleDateChange('${cell.iso}')"`} title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}" class="w-4 h-4 sm:w-5 sm:h-5 rounded-[5px] transition hover:scale-110 ${getCellClass(cell)}"></button>`;
-                }).join('')}
+        <div class="inline-flex items-start gap-2.5 min-w-max select-none">
+          <!-- Coluna fixa dos dias da semana com altura exata (h-7 = 28px) igual aos blocos -->
+          <div class="flex flex-col gap-1.5 pt-5">
+            ${rowWeekdays.map(wd => `
+              <div class="h-7 flex items-center justify-end pr-1 text-[11px] font-bold tracking-tight" style="color: var(--text-secondary);">
+                ${wd}
               </div>
             `).join('')}
+          </div>
+
+          <!-- 12 colunas de semanas com cabeçalho do mês e dia numérico dentro de cada bloco -->
+          <div class="flex items-start gap-1.5">
+            ${weeks.map((col, colIdx) => {
+              const firstCell = col[0];
+              const prevFirst = colIdx > 0 ? weeks[colIdx - 1][0] : null;
+              const showMonth = colIdx === 0 || firstCell.monthLabel !== prevFirst.monthLabel;
+              return `
+                <div class="flex flex-col gap-1.5">
+                  <div class="h-3.5 text-[10px] font-bold uppercase tracking-wider text-center ${showMonth ? 'text-[#34D399]' : 'opacity-0'}">
+                    ${firstCell.monthLabel}
+                  </div>
+                  ${col.map(cell => {
+                    const tip = cell.shielded
+                      ? `🛡️ ${cell.weekday}, ${formatDisplayDate(cell.iso)} — Protegido com Escudo`
+                      : `${cell.weekday}, ${formatDisplayDate(cell.iso)} — ${cell.st.pct}% (${cell.st.done}/${cell.st.total})`;
+                    const ring = cell.isSelected
+                      ? 'ring-2 ring-white ring-offset-1 ring-offset-[#0F1115]'
+                      : (cell.isToday ? 'ring-1 ring-[#34D399]' : '');
+                    return `
+                      <button
+                        type="button"
+                        onclick="handleDateChange('${cell.iso}')"
+                        title="${escapeHtml(tip)}"
+                        aria-label="${escapeHtml(tip)}"
+                        class="w-7 h-7 rounded-md border text-[10px] flex items-center justify-center transition hover:scale-105 ${getCellStyle(cell)} ${ring}"
+                      >
+                        ${cell.dayNumber}
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
       `;
