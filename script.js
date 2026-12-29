@@ -2733,33 +2733,42 @@ if (window.pdfjsLib) {
       document.getElementById('hidden-chat-file-input').click();
     }
 
-    async function extractRealFileContent(file) {
+         async function extractRealFileContent(file) {
       const ext = (file.name.split('.').pop() || '').toLowerCase();
       const isTextExt = ['txt', 'md', 'csv', 'json', 'js', 'ts', 'py', 'html', 'css', 'xml', 'sql', 'java', 'c', 'cpp'].includes(ext);
+
+      const normalizeExtracted = (raw) => String(raw || '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
 
       if (ext === 'pdf' && window.pdfjsLib) {
         const buffer = await file.arrayBuffer();
         const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
-        const maxPages = Math.min(pdf.numPages, 40);
-        let fullText = '';
+        const maxPages = Math.min(pdf.numPages, 200);
+        const chunks = [];
         for (let i = 1; i <= maxPages; i++) {
           const page = await pdf.getPage(i);
           const content = await page.getTextContent();
           const pageStr = content.items.map(it => it.str).join(' ');
-          fullText += `\n--- Página ${i} ---\n${pageStr}\n`;
+          chunks.push(`--- Página ${i} ---\n${pageStr}`);
         }
-        return { text: fullText.trim(), mode: `PDF (${pdf.numPages} págs)` };
+        const suffix = pdf.numPages > maxPages ? `\n\n[Nota: exibindo as primeiras ${maxPages} de ${pdf.numPages} páginas]` : '';
+        return {
+          text: normalizeExtracted(chunks.join('\n\n') + suffix),
+          mode: `PDF (${maxPages}/${pdf.numPages} págs)`
+        };
       }
 
       if (ext === 'docx' && window.mammoth) {
         const buffer = await file.arrayBuffer();
         const result = await window.mammoth.extractRawText({ arrayBuffer: buffer });
-        return { text: (result.value || '').trim(), mode: 'DOCX (Word)' };
+        return { text: normalizeExtracted(result.value), mode: 'DOCX (Word)' };
       }
 
       if (isTextExt || file.type.startsWith('text/')) {
         const txt = await file.text();
-        return { text: txt.trim(), mode: `Texto (${ext.toUpperCase() || 'TXT'})` };
+        return { text: normalizeExtracted(txt), mode: `Texto (${ext.toUpperCase() || 'TXT'})` };
       }
 
       return {
@@ -2772,22 +2781,32 @@ if (window.pdfjsLib) {
       const file = e.target.files?.[0];
       if (!file) return;
       const sizeKB = Math.max(1, Math.round(file.size / 1024));
-      showToast(`Lendo "${file.name}"...`, null, 'info');
+      showToast(`Extraindo texto completo de "${file.name}"...`, null, 'info');
 
       try {
         const { text, mode } = await extractRealFileContent(file);
+        const cappedText = text.slice(0, 300000);
         pendingAttachment = {
           name: file.name,
           sizeKB,
           type: mode,
           isScreenshot: false,
-          extractedText: text.slice(0, 120000)
+          extractedText: cappedText
         };
-        if (text) {
-          lastAnalyzedDoc = { name: file.name, type: mode, text: text.slice(0, 120000) };
+        if (cappedText) {
+          lastAnalyzedDoc = {
+            conversationId: activeConversationId,
+            name: file.name,
+            type: mode,
+            text: cappedText
+          };
         }
         renderAttachmentPreview();
-        showToast(text ? `Texto extraído de "${file.name}"!` : `Anexo "${file.name}" pronto.`, null, text ? 'success' : 'warning');
+        showToast(
+          cappedText ? `${cappedText.length.toLocaleString('pt-BR')} caracteres extraídos de "${file.name}"!` : `Anexo "${file.name}" pronto.`,
+          null,
+          cappedText ? 'success' : 'warning'
+        );
       } catch {
         pendingAttachment = {
           name: file.name,
@@ -4106,6 +4125,9 @@ if (window.pdfjsLib) {
         };
         user.conversations.unshift(conv);
         activeConversationId = conv.id;
+        if (lastAnalyzedDoc && !lastAnalyzedDoc.conversationId) {
+        lastAnalyzedDoc.conversationId = conv.id;
+       }
       }
 
       const attachedCopy = pendingAttachment ? { ...pendingAttachment } : null;
@@ -4201,9 +4223,11 @@ if (window.pdfjsLib) {
                 hardDayModeActive: isHardDayModeActive,
                 routineSummary,
                 activeProject: activeProj ? { name: activeProj.name, instructions: activeProj.instructions } : null,
-                documentContext: attachment?.extractedText
-                  ? { fileName: attachment.name, kind: attachment.type || 'documento', content: attachment.extractedText.slice(0, 45000) }
-                  : null,
+                 documentContext: attachment?.extractedText
+                  ? { fileName: attachment.name, kind: attachment.type || 'documento', content: attachment.extractedText.slice(0, 250000) }
+                  : (lastAnalyzedDoc && lastAnalyzedDoc.conversationId === conv.id && lastAnalyzedDoc.text
+                      ? { fileName: lastAnalyzedDoc.name, kind: lastAnalyzedDoc.type || 'documento', content: lastAnalyzedDoc.text.slice(0, 250000) }
+                      : null),
                 attachmentNote: attachment && !attachment.extractedText ? `Anexo: ${attachment.name}` : null
               }
             })
