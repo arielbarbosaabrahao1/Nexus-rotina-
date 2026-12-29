@@ -6896,3 +6896,71 @@ if (window.pdfjsLib) {
       }
       return data;
     }
+    // =========================================================================
+    // 19. SINCRONIZAÇÃO DIRETA COM GOOGLE AGENDA VIA OAUTH
+    // =========================================================================
+    async function syncRoutineWithGoogleCalendar() {
+      const user = getCurrentUser();
+      if (!user || !Array.isArray(user.routines) || user.routines.length === 0) {
+        showToast('Cadastre pelo menos um hábito na Agenda de Rotina antes de sincronizar.', null, 'warning');
+        return;
+      }
+
+      const btn = document.getElementById('btn-sync-google-calendar');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Sincronizando...';
+      }
+
+      try {
+        const res = await fetch('/api/calendar/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            routines: user.routines,
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Fortaleza'
+          })
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if (res.status === 401 && data.needsAuth) {
+          showToast('Redirecionando para autorizar o Google Agenda...', null, 'info');
+          window.location.href = data.authUrl || '/api/calendar/connect';
+          return;
+        }
+
+        if (!res.ok) {
+          throw new Error(data.error || 'Falha ao sincronizar com Google Agenda.');
+        }
+
+        showToast(`✓ ${data.createdCount} hábito(s) sincronizado(s) no seu Google Agenda!`, null, 'success');
+      } catch (err) {
+        showToast(err.message || 'Erro ao conectar com Google Agenda.', null, 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '📅 Sincronizar Google Agenda';
+        }
+      }
+    }
+
+    // Detecta retorno do OAuth do Google Agenda (?gcal=connected)
+    (function checkGoogleCalendarOAuthReturn() {
+      const params = new URLSearchParams(window.location.search);
+      const gcalStatus = params.get('gcal');
+      if (!gcalStatus) return;
+
+      const cleanUrl = window.location.pathname;
+      window.history.replaceState({}, document.title, cleanUrl);
+
+      if (gcalStatus === 'connected') {
+        setTimeout(() => {
+          showToast('Google Agenda conectado! Enviando seus hábitos...', null, 'success');
+          syncRoutineWithGoogleCalendar();
+        }, 700);
+      } else if (gcalStatus.startsWith('error')) {
+        showToast('Não foi possível autorizar o Google Agenda. Verifique os escopos no Google Cloud.', null, 'warning');
+      }
+    })();
