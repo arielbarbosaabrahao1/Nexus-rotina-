@@ -187,24 +187,171 @@
     </div>
   </div>
 
-  <!-- Banner de Privacidade e Preferências -->
-  <div id="cookie-banner" role="region" aria-label="Aviso de privacidade e preferências" class="hidden fixed bottom-4 left-4 right-4 md:left-auto md:right-6 md:max-w-md z-50 rounded-2xl p-5 shadow-2xl border ux-arc-enter" style="background-color: var(--bg-card); border-color: var(--border-color);">
-    <div class="flex items-start gap-3">
-      <div class="p-2 rounded-xl bg-violet-100 text-violet-700 shrink-0" aria-hidden="true">
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+  <!-- BANNER DE COOKIES E PRIVACIDADE (ENTRADA DO APP) -->
+<div id="cookie-banner" role="region" aria-label="Aviso de cookies e privacidade" class="hidden fixed bottom-3 inset-x-3 sm:inset-x-6 z-[120] max-w-6xl mx-auto rounded-2xl border p-4 sm:px-6 sm:py-4 shadow-2xl backdrop-blur-md" style="background-color: #14171D; border-color: #2A2F3A; color: #F8FAFC;">
+  <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div class="space-y-1 text-xs sm:text-sm leading-relaxed">
+      <p class="font-bold text-[#F8FAFC]">Controle sua privacidade no Nexus</p>
+      <p class="text-[#94A3B8] text-xs">
+        O <strong class="text-[#F8FAFC]">Nexus</strong> utiliza cookies essenciais de sessão e armazenamento local para manter sua conta protegida, salvar suas preferências de acessibilidade e melhorar sua experiência.
+        <button type="button" onclick="openPrivacyPolicyModal()" class="text-[#34D399] underline hover:text-[#10B981] font-semibold ml-1">Ver nossa Política de Privacidade</button>
+      </p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <button type="button" onclick="saveCookiePreferences('essential')" class="min-h-[38px] px-4 py-2 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+        Rejeitar opcionais
+      </button>
+      <button type="button" onclick="openPrivacyPolicyModal('cookies')" class="min-h-[38px] px-4 py-2 rounded-xl border border-[#2A2F3A] bg-[#0F1115] hover:border-[#10B981] text-xs font-semibold text-[#94A3B8] hover:text-[#F8FAFC] transition">
+        Personalizar
+      </button>
+      <button type="button" onclick="saveCookiePreferences('all')" class="min-h-[38px] px-5 py-2 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-xs font-bold text-[#0F1115] transition shadow-sm">
+        Aceitar tudo
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL COMPLETO DE POLÍTICA DE PRIVACIDADE DO NEXUS (LAYOUT 2 COLUNAS) -->
+<div id="privacy-policy-modal" role="dialog" aria-modal="true" aria-labelledby="privacy-modal-title" class="hidden ux-modal-backdrop fixed inset-0 z-[130] bg-black/75 flex items-center justify-center p-2 sm:p-5">
+  <div class="ux-modal-panel w-full max-w-5xl h-[90vh] rounded-3xl overflow-hidden shadow-2xl border flex flex-col" style="background-color: #0F1115; border-color: #2A2F3A; color: #F8FAFC;">
+    
+    <!-- Cabeçalho fixo -->
+    <div class="px-6 py-4 border-b flex items-center justify-between gap-4 shrink-0" style="background-color: #14171D; border-color: #2A2F3A;">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-[#10B981]"></span>
+        <span class="text-xs font-bold tracking-wider uppercase text-[#34D399]">Nexus • Governança & LGPD</span>
       </div>
-      <div class="text-sm">
-        <p class="font-semibold mb-1">Privacidade e Transparência (LGPD)</p>
-        <p class="text-xs leading-relaxed mb-3" style="color: var(--text-secondary);">
-          O Nexus armazena preferências locais no navegador e sincroniza seus dados autenticados com nosso servidor seguro e banco Neon PostgreSQL, enviando apenas o contexto mínimo necessário quando você conversa com a IA.
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" onclick="acceptAllCookies()" class="primary-action-btn px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-violet-700 hover:bg-violet-800">Entendi e aceitar</button>
-          <button type="button" onclick="openSettings('privacidade', event)" class="px-3.5 py-2 rounded-xl text-xs font-medium border hover:opacity-80" style="border-color: var(--border-color);">Política completa</button>
-        </div>
+      <button type="button" onclick="closePrivacyPolicyModal()" aria-label="Fechar Política de Privacidade" class="min-w-[36px] min-h-[36px] rounded-full border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-[#94A3B8] hover:text-[#F8FAFC] text-lg flex items-center justify-center transition">&times;</button>
+    </div>
+
+    <!-- Corpo em 2 colunas (Índice lateral + Conteúdo rolável) -->
+    <div class="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
+      
+      <!-- Menu lateral de navegação (igual ao vídeo) -->
+      <aside class="w-full md:w-64 p-4 sm:p-5 border-b md:border-b-0 md:border-r shrink-0 overflow-x-auto md:overflow-y-auto" style="background-color: #14171D; border-color: #2A2F3A;">
+        <nav aria-label="Seções da Política de Privacidade" class="flex md:flex-col gap-1.5 text-xs">
+          <button type="button" onclick="scrollPrivacySection('pp-intro')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#F8FAFC] font-semibold whitespace-nowrap">Introdução</button>
+          <button type="button" onclick="scrollPrivacySection('pp-dados')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap">Quais dados coletamos?</button>
+          <button type="button" onclick="scrollPrivacySection('pp-finalidade')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap">Finalidade dos Dados</button>
+          <button type="button" onclick="scrollPrivacySection('pp-ia')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap">Agente Gemini & Arquivos</button>
+          <button type="button" onclick="scrollPrivacySection('pp-seguranca')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap">Como protegemos seus Dados</button>
+          <button type="button" onclick="scrollPrivacySection('pp-retencao')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap">Por quanto tempo guardamos?</button>
+          <button type="button" onclick="scrollPrivacySection('pp-direitos')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap">Seus direitos (LGPD)</button>
+          <button type="button" onclick="scrollPrivacySection('pp-cookies')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap">Quais cookies utilizamos?</button>
+          <button type="button" onclick="scrollPrivacySection('pp-termos')" class="pp-nav-item text-left px-3 py-2 rounded-xl hover:bg-[#1A1D24] text-[#94A3B8] hover:text-[#F8FAFC] whitespace-nowrap">Termos e definições</button>
+        </nav>
+      </aside>
+
+      <!-- Texto completo da Política de Privacidade -->
+      <div id="privacy-scroll-area" class="flex-1 min-h-0 overflow-y-auto p-6 sm:p-8 space-y-8 text-xs sm:text-sm leading-relaxed text-[#CBD5E1]">
+        
+        <section id="pp-intro" class="space-y-3">
+          <h2 id="privacy-modal-title" class="font-editorial text-2xl sm:text-3xl font-bold text-[#F8FAFC]">Política de Privacidade — Nexus</h2>
+          <p class="text-[11px] text-[#64748B]">Última atualização: Dezembro de 2026 • Conformidade com a Lei nº 13.709/2018 (LGPD)</p>
+          <p>A privacidade e a segurança dos seus dados são prioridades na arquitetura do <strong class="text-[#F8FAFC]">Nexus — Agente Inteligente de Rotina e Produtividade</strong>. Este documento explica de forma transparente quais informações coletamos, como elas são utilizadas, armazenadas e protegidas.</p>
+          <p>O Nexus atua estritamente em conformidade com a <strong class="text-[#F8FAFC]">Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018)</strong> e não comercializa, aluga nem compartilha seus dados pessoais com redes de anúncios ou corretores de dados.</p>
+        </section>
+
+        <section id="pp-dados" class="space-y-3 pt-4 border-t border-[#2A2F3A]">
+          <h3 class="text-lg font-bold text-[#F8FAFC]">Quais dados pessoais coletamos?</h3>
+          <ul class="list-disc pl-5 space-y-2">
+            <li><strong class="text-[#F8FAFC]">Dados de Cadastro e Autenticação:</strong> Nome, endereço de e-mail e identificador de conta (quando autenticado via Google OAuth ou cadastro próprio com senha protegida por derivação criptográfica PBKDF2).</li>
+            <li><strong class="text-[#F8FAFC]">Dados de Produtividade e Rotina:</strong> Hábitos cadastrados, horários, dias da semana, subtarefas, tarefas da caixa de entrada, revisões diárias e histórico de conclusão.</li>
+            <li><strong class="text-[#F8FAFC]">Dados Financeiros Pessoais (Opcional):</strong> Lançamentos de gastos, categorias e limite mensal informados voluntariamente na aba Faturas do Cartão. <em>Não armazenamos número real de cartão, CVV ou senhas bancárias.</em></li>
+            <li><strong class="text-[#F8FAFC]">Dados Sensíveis de Bem-Estar (Art. 11 da LGPD):</strong> Informações sobre restrições alimentares, alérgenos ou dores articulares são coletadas <strong>apenas</strong> se você preencher os módulos educativos de treino/nutrição e marcar o consentimento específico.</li>
+            <li><strong class="text-[#F8FAFC]">Preferências de Acessibilidade:</strong> Configurações visuais e auditivas (alto contraste, fonte para dislexia, leitor de interface, tamanho de fonte e modo calmo).</li>
+          </ul>
+        </section>
+
+        <section id="pp-finalidade" class="space-y-3 pt-4 border-t border-[#2A2F3A]">
+          <h3 class="text-lg font-bold text-[#F8FAFC]">Para que finalidade coletamos seus Dados?</h3>
+          <ul class="list-disc pl-5 space-y-2">
+            <li>Autenticar sua sessão com segurança e isolar os dados da sua conta de outros usuários.</li>
+            <li>Calcular seu progresso diário, sequências (streaks), janelas livres e relatórios analíticos.</li>
+            <li>Personalizar a interface às suas necessidades de acessibilidade visual, auditiva ou cognitiva (TEA/TDAH).</li>
+            <li>Prevenir abusos, ataques automatizados (rate limiting) e falhas técnicas da plataforma.</li>
+          </ul>
+        </section>
+
+        <section id="pp-ia" class="space-y-3 pt-4 border-t border-[#2A2F3A]">
+          <h3 class="text-lg font-bold text-[#F8FAFC]">Uso do Agente Gemini e Análise de Documentos</h3>
+          <p>Quando você envia mensagens ou anexa documentos (PDF, DOCX ou TXT) no chat:</p>
+          <ul class="list-disc pl-5 space-y-2">
+            <li>A extração de texto de PDFs e arquivos Word ocorre <strong class="text-[#F8FAFC]">localmente no seu navegador</strong> antes do envio.</li>
+            <li>Apenas o trecho necessário da conversa e do documento é transmitido via HTTPS seguro para o endpoint <code class="text-[#34D399]">/api/chat</code> processar a resposta junto à API oficial do Google Gemini.</li>
+            <li><strong class="text-[#F8FAFC]">Governança Humana:</strong> O agente nunca cria, conclui ou altera registros da sua conta sem exibir um cartão de confirmação explícita para você autorizar.</li>
+          </ul>
+        </section>
+
+        <section id="pp-seguranca" class="space-y-3 pt-4 border-t border-[#2A2F3A]">
+          <h3 class="text-lg font-bold text-[#F8FAFC]">Como protegemos seus Dados Pessoais?</h3>
+          <ul class="list-disc pl-5 space-y-2">
+            <li>Cookies de sessão protegidos com atributos <code class="text-[#34D399]">HttpOnly</code>, <code class="text-[#34D399]">Secure</code>, <code class="text-[#34D399]">SameSite</code> e assinatura criptográfica HMAC.</li>
+            <li>Proteção contra CSRF (<code class="text-[#34D399]">x-csrf-token</code>), controle de taxa por IP e sanitização de entradas contra XSS e injeção SQL.</li>
+            <li>Senhas locais derivadas com <strong class="text-[#F8FAFC]">PBKDF2 (600.000 iterações, SHA-256)</strong> e salt aleatório exclusivo por usuário.</li>
+          </ul>
+        </section>
+
+        <section id="pp-retencao" class="space-y-3 pt-4 border-t border-[#2A2F3A]">
+          <h3 class="text-lg font-bold text-[#F8FAFC]">Por quanto tempo guardamos seus Dados?</h3>
+          <p>Seus dados permanecem armazenados enquanto sua conta estiver ativa. Você tem controle total para exportar uma cópia em formato <code class="text-[#34D399]">.json</code> ou excluir permanentemente sua conta e todos os registros locais e do banco de dados a qualquer instante.</p>
+        </section>
+
+        <section id="pp-direitos" class="space-y-3 pt-4 border-t border-[#2A2F3A]">
+          <h3 class="text-lg font-bold text-[#F8FAFC]">Quais são os seus direitos (Art. 18 da LGPD)?</h3>
+          <ul class="list-disc pl-5 space-y-1.5">
+            <li><strong class="text-[#F8FAFC]">Acesso e Portabilidade:</strong> Exportar seus dados estruturados em <strong>Configurações → Minha conta & LGPD → Exportar Backup (.json)</strong>.</li>
+            <li><strong class="text-[#F8FAFC]">Correção:</strong> Editar seus hábitos, lançamentos e preferências diretamente na interface.</li>
+            <li><strong class="text-[#F8FAFC]">Eliminação e Revogação:</strong> Excluir definitivamente sua conta em <strong>Configurações → Minha conta & LGPD → Excluir conta</strong>.</li>
+          </ul>
+        </section>
+
+        <section id="pp-cookies" class="space-y-4 pt-4 border-t border-[#2A2F3A]">
+          <h3 class="text-lg font-bold text-[#F8FAFC]">Quais cookies e armazenamentos locais utilizamos?</h3>
+          <p>Diferente de portais comerciais, o Nexus <strong class="text-[#F8FAFC]">não utiliza cookies de publicidade ou rastreamento comportamental</strong>. Utilizamos apenas duas categorias:</p>
+          
+          <div class="space-y-3">
+            <div class="p-4 rounded-2xl border border-[#2A2F3A] bg-[#14171D] flex items-center justify-between gap-4">
+              <div>
+                <p class="font-bold text-[#F8FAFC]">1. Cookies Estritamente Necessários (Sempre ativos)</p>
+                <p class="text-xs text-[#94A3B8] mt-0.5">Mantêm sua sessão autenticada, proteção CSRF e registro do seu consentimento de privacidade.</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-lg bg-[#10B981]/15 text-[#34D399] text-[11px] font-bold shrink-0">Obrigatório</span>
+            </div>
+
+            <div class="p-4 rounded-2xl border border-[#2A2F3A] bg-[#14171D] flex items-center justify-between gap-4">
+              <div>
+                <p class="font-bold text-[#F8FAFC]">2. Preferências de Interface e Acessibilidade (Opcionais)</p>
+                <p class="text-xs text-[#94A3B8] mt-0.5">Memorizam tema escuro, tamanho da fonte, leitor de interface, última forma de login e histórico local.</p>
+              </div>
+              <input id="pp-opt-prefs-toggle" type="checkbox" checked class="w-4 h-4 accent-[#10B981] cursor-pointer shrink-0" />
+            </div>
+          </div>
+        </section>
+
+        <section id="pp-termos" class="space-y-2 pt-4 border-t border-[#2A2F3A]">
+          <h3 class="text-lg font-bold text-[#F8FAFC]">Termos e definições</h3>
+          <p><strong class="text-[#F8FAFC]">Controlador:</strong> Aplicação Nexus, responsável pelas decisões referentes ao tratamento dos dados pessoais nesta plataforma.</p>
+          <p><strong class="text-[#F8FAFC]">Titular:</strong> Você, pessoa natural a quem se referem os dados pessoais tratados no aplicativo.</p>
+          <p><strong class="text-[#F8FAFC]">Cookie / LocalStorage:</strong> Pequenos arquivos e registros armazenados no seu navegador para manter segurança, sessão e acessibilidade.</p>
+        </section>
+      </div>
+    </div>
+
+    <!-- Rodapé de ação do modal -->
+    <div class="px-6 py-3.5 border-t flex flex-wrap items-center justify-between gap-3 shrink-0" style="background-color: #14171D; border-color: #2A2F3A;">
+      <span class="text-[11px] text-[#94A3B8]">Você pode alterar suas escolhas de privacidade a qualquer momento.</span>
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="applyPrivacyModalChoices()" class="min-h-[38px] px-4 py-2 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+          Salvar preferências
+        </button>
+        <button type="button" onclick="saveCookiePreferences('all'); closePrivacyPolicyModal();" class="min-h-[38px] px-5 py-2 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-xs font-bold text-[#0F1115] transition">
+          Aceitar tudo e fechar
+        </button>
       </div>
     </div>
   </div>
+</div>
 
   <!-- ===================================================================== -->
   <!-- TELA 0: VITRINE DO PRODUTO                                            -->

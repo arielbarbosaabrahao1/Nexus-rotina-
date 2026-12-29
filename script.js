@@ -1246,10 +1246,54 @@ if (window.pdfjsLib) {
       document.body.appendChild(script);
     }
 
-    function acceptAllCookies() {
-      prefs.cookieConsent = 'all';
+       function acceptAllCookies() {
+      saveCookiePreferences('all');
+    }
+
+    function saveCookiePreferences(level = 'all') {
+      prefs.cookieConsent = level; // 'all' ou 'essential'
       savePrefs();
-      showToast('Preferências de privacidade salvas.', null, 'success');
+      document.getElementById('cookie-banner')?.classList.add('hidden');
+      showToast(
+        level === 'all'
+          ? 'Preferências de privacidade e cookies salvas.'
+          : 'Apenas cookies essenciais de segurança mantidos.',
+        null,
+        'success'
+      );
+    }
+
+    function openPrivacyPolicyModal(targetSection = null, ev = null) {
+      const toggle = document.getElementById('pp-opt-prefs-toggle');
+      if (toggle) {
+        toggle.checked = prefs.cookieConsent !== 'essential';
+      }
+      openAnimatedModal('privacy-policy-modal', ev);
+      if (targetSection === 'cookies') {
+        setTimeout(() => scrollPrivacySection('pp-cookies'), 120);
+      } else if (targetSection) {
+        setTimeout(() => scrollPrivacySection(targetSection), 120);
+      }
+    }
+
+    function closePrivacyPolicyModal() {
+      closeAnimatedModal('privacy-policy-modal');
+    }
+
+    function scrollPrivacySection(sectionId) {
+      const container = document.getElementById('privacy-scroll-area');
+      const target = document.getElementById(sectionId);
+      if (!container || !target) return;
+      container.scrollTo({
+        top: target.offsetTop - container.offsetTop - 16,
+        behavior: prefs.calmMode ? 'auto' : 'smooth'
+      });
+    }
+
+    function applyPrivacyModalChoices() {
+      const allowOptional = Boolean(document.getElementById('pp-opt-prefs-toggle')?.checked);
+      saveCookiePreferences(allowOptional ? 'all' : 'essential');
+      closePrivacyPolicyModal();
     }
 
     document.addEventListener('pointermove', (e) => {
@@ -1548,6 +1592,7 @@ if (window.pdfjsLib) {
           else if (activeDialog.id === 'edit-routine-modal') closeEditRoutineModal();
           else if (activeDialog.id === 'focus-timer-modal') closeFocusTimerModal();
           else if (activeDialog.id === 'command-palette-modal') closeCommandPalette();
+          else if (activeDialog.id === 'privacy-policy-modal') closePrivacyPolicyModal();
           return;
         }
         closeLandingDropdown();
@@ -4929,13 +4974,14 @@ if (window.pdfjsLib) {
             </div>
           </div>
         `;
-      } else if (tab === 'privacidade') {
+            } else if (tab === 'privacidade') {
         area.innerHTML = `
           <div class="space-y-4 text-xs leading-relaxed">
             <h3 class="font-editorial text-2xl font-semibold">Privacidade e Preferências</h3>
             <div class="settings-card p-5 rounded-2xl border bg-white space-y-2" style="border-color: #DFDBD2;">
               <p>O Nexus armazena suas preferências de acessibilidade, hábitos e histórico localmente no seu navegador (LocalStorage) e não vende nem compartilha seus dados com anunciantes.</p>
               <p>Quando você utiliza o chat com o servidor ativo, apenas o contexto mínimo da mensagem é enviado para gerar a resposta.</p>
+              <button type="button" onclick="closeSettings(); openPrivacyPolicyModal();" class="mt-2 min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] text-[#0F1115] font-bold">Ler Política de Privacidade Completa</button>
             </div>
           </div>
         `;
@@ -6032,6 +6078,7 @@ if (window.pdfjsLib) {
         else if (id === 'focus-timer-modal') closeFocusTimerModal();
         else if (id === 'daily-review-modal') closeDailyReviewModal();
         else if (id === 'command-palette-modal') closeCommandPalette();
+        else if (id === 'privacy-policy-modal') closePrivacyPolicyModal();
         else closeAnimatedModal(id);
       }
     });
