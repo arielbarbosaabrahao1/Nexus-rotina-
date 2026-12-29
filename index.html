@@ -1160,7 +1160,8 @@
                   Agenda de Rotina
 
                 </h2>
-                                 <!-- CAPTURA RÁPIDA EM LINGUAGEM NATURAL (ESTILO TODOIST) -->
+
+         <!-- CAPTURA RÁPIDA EM LINGUAGEM NATURAL (ESTILO TODOIST) -->
         <form onsubmit="handleNaturalLanguageQuickAdd(event)" class="rounded-2xl border p-3.5 sm:p-4 space-y-2.5 shadow-sm transition focus-within:border-[#10B981]" style="background-color: #14171D; border-color: #2A2F3A;">
           <div class="flex items-center gap-2.5">
             <span class="w-7 h-7 rounded-xl bg-[#10B981]/15 border border-[#10B981]/35 text-[#34D399] flex items-center justify-center text-sm font-bold shrink-0">⚡</span>
@@ -1494,6 +1495,48 @@
           </div>
         </div>
         <div id="painel-empty-or-chart" class="ux-common-region p-6"></div>
+                <!-- HEATMAP DE CONSISTÊNCIA (ESTILO GITHUB) + ESCUDO DE SEQUÊNCIA -->
+        <div class="ux-common-region p-5 sm:p-6 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm sm:text-base font-bold flex items-center gap-2">
+                <span>🟩 Mapa de Consistência (Últimas 12 Semanas)</span>
+              </h3>
+              <p class="text-[11px] mt-0.5" style="color: var(--text-secondary);">Cada quadrado representa um dia. Quanto mais esmeralda, maior sua taxa de conclusão.</p>
+            </div>
+
+            <!-- Cartão de Escudo de Sequência (Streak Freeze) -->
+            <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-2xl border" style="background-color: var(--bg-input); border-color: var(--border-color);">
+              <span class="text-lg" aria-hidden="true">🛡️</span>
+              <div class="text-xs">
+                <p class="font-bold">Escudo de Sequência: <span id="streak-freeze-count" class="text-sky-400">1</span></p>
+                <p id="streak-freeze-status" class="text-[10px]" style="color: var(--text-secondary);">Protege sua sequência em dias de imprevisto</p>
+              </div>
+              <button type="button" id="btn-use-streak-freeze" onclick="activateStreakFreezeForDate()" class="min-h-[32px] px-3 py-1 rounded-xl bg-sky-500/15 border border-sky-400/40 hover:bg-sky-500/25 text-[11px] font-bold text-sky-300 transition shrink-0">
+                Proteger hoje
+              </button>
+            </div>
+          </div>
+
+          <!-- Grid do Heatmap -->
+          <div id="painel-consistency-heatmap" class="overflow-x-auto pb-1"></div>
+
+          <!-- Legenda de intensidade -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px]" style="border-color: var(--border-color); color: var(--text-secondary);">
+            <span id="heatmap-active-days-summary">0 dias ativos nos últimos 84 dias</span>
+            <div class="flex items-center gap-1.5">
+              <span>Menos</span>
+              <span class="w-3 h-3 rounded-sm bg-[#1A1D24] border border-[#2A2F3A]" title="0%"></span>
+              <span class="w-3 h-3 rounded-sm bg-[#10B981]/25" title="1% a 39%"></span>
+              <span class="w-3 h-3 rounded-sm bg-[#10B981]/50" title="40% a 79%"></span>
+              <span class="w-3 h-3 rounded-sm bg-[#10B981]/75" title="80% a 99%"></span>
+              <span class="w-3 h-3 rounded-sm bg-[#10B981]" title="100%"></span>
+              <span class="ml-2 w-3 h-3 rounded-sm bg-sky-400" title="Dia protegido com Escudo"></span>
+              <span>Escudo</span>
+            </div>
+          </div>
+        </div>
+
         <div id="painel-physical-charts" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
       </div>
 

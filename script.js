@@ -3987,13 +3987,14 @@ if (window.pdfjsLib) {
 
       const avgPct = validDays ? Math.round(sumPct / validDays) : 0;
 
-      // Calcula streak consecutivo até hoje
+          // Calcula streak consecutivo até hoje (respeitando Escudos de Sequência)
+      const freezeDates = new Set(Array.isArray(user.streakFreezeDates) ? user.streakFreezeDates : []);
       let streak = 0;
       const cursor = parseLocalDate(getLocalDateISO());
       for (let i = 0; i < 365; i++) {
         const iso = getLocalDateISO(cursor);
         const st = getCompletionStatsForDate(user, iso);
-        if (st.total > 0 && st.done > 0) {
+        if ((st.total > 0 && st.done > 0) || freezeDates.has(iso)) {
           streak++;
         } else if (i > 0) {
           break;
@@ -4105,6 +4106,140 @@ if (window.pdfjsLib) {
           `;
         }
       }
+      renderConsistencyHeatmapAndShield(user);
+    }
+    // =========================================================================
+    // HEATMAP DE CONSISTÊNCIA (12 SEMANAS) + ESCUDO DE SEQUÊNCIA (STREAK FREEZE)
+    // =========================================================================
+    function ensureUserWeeklyStreakShield(user) {
+      if (!Array.isArray(user.streakFreezeDates)) user.streakFreezeDates = [];
+      if (typeof user.streakFreezeAvailable !== 'number') user.streakFreezeAvailable = 1;
+
+      // Recarrega 1 escudo por semana automaticamente (segunda-feira)
+      const now = new Date();
+      const day = now.getDay();
+      const diffToMonday = (day === 0 ? -6 : 1 - day);
+      const monday = new Date(now);
+      monday.setDate(now.getDate() + diffToMonday);
+      const weekKey = getLocalDateISO(monday);
+
+      if (user.lastFreezeGrantWeek !== weekKey) {
+        user.lastFreezeGrantWeek = weekKey;
+        user.streakFreezeAvailable = Math.min(2, (user.streakFreezeAvailable || 0) + 1);
+        saveCurrentUser(user);
+      }
+    }
+
+    function activateStreakFreezeForDate(targetIso = null) {
+      const user = getCurrentUser();
+      if (!user) return;
+      ensureUserWeeklyStreakShield(user);
+
+      const iso = targetIso || activeDateStr || getLocalDateISO();
+      if (user.streakFreezeDates.includes(iso)) {
+        showToast(`O dia ${formatDisplayDate(iso)} já está protegido com Escudo!`, null, 'info');
+        return;
+      }
+      if ((user.streakFreezeAvailable || 0) <= 0) {
+        showToast('Você não tem escudos disponíveis esta semana. Um novo escudo chega na próxima segunda-feira!', null, 'warning');
+        return;
+      }
+
+      user.streakFreezeAvailable -= 1;
+      user.streakFreezeDates.push(iso);
+      saveCurrentUser(user);
+      refreshAnalyticsViews();
+      showToast(`🛡️ Escudo ativado para ${formatDisplayDate(iso)}! Sua sequência está protegida.`, null, 'success');
+    }
+
+    function renderConsistencyHeatmapAndShield(user) {
+      const gridBox = document.getElementById('painel-consistency-heatmap');
+      const countEl = document.getElementById('streak-freeze-count');
+      const statusEl = document.getElementById('streak-freeze-status');
+      const btnEl = document.getElementById('btn-use-streak-freeze');
+      const summaryEl = document.getElementById('heatmap-active-days-summary');
+      if (!user || !gridBox) return;
+
+      ensureUserWeeklyStreakShield(user);
+      const freezeSet = new Set(user.streakFreezeDates || []);
+      const targetIso = activeDateStr || getLocalDateISO();
+      const isTargetProtected = freezeSet.has(targetIso);
+
+      if (countEl) countEl.textContent = String(user.streakFreezeAvailable ?? 1);
+      if (statusEl) {
+        statusEl.textContent = isTargetProtected
+          ? `✓ ${formatDisplayDate(targetIso)} protegido com escudo`
+          : `Protege ${formatDisplayDate(targetIso)} sem quebrar sua sequência`;
+      }
+      if (btnEl) {
+        btnEl.disabled = isTargetProtected || (user.streakFreezeAvailable || 0) <= 0;
+        btnEl.textContent = isTargetProtected ? '✓ Protegido' : `Proteger ${formatDisplayDate(targetIso).slice(0, 5)}`;
+        btnEl.style.opacity = btnEl.disabled ? '0.55' : '1';
+      }
+
+      // Gera matriz de 12 semanas (84 dias) alinhada até o sábado da semana atual
+      const today = parseLocalDate(getLocalDateISO());
+      const endOfGrid = new Date(today);
+      endOfGrid.setDate(today.getDate() + (6 - today.getDay()));
+
+      const startOfGrid = new Date(endOfGrid);
+      startOfGrid.setDate(endOfGrid.getDate() - 83);
+
+      const weeks = [];
+      let activeDaysCount = 0;
+      const cursor = new Date(startOfGrid);
+
+      for (let w = 0; w < 12; w++) {
+        const col = [];
+        for (let d = 0; d < 7; d++) {
+          const iso = getLocalDateISO(cursor);
+          const isFuture = cursor > today;
+          const st = isFuture ? { done: 0, total: 0, pct: 0 } : getCompletionStatsForDate(user, iso);
+          const shielded = freezeSet.has(iso);
+          if (!isFuture && ((st.total > 0 && st.done > 0) || shielded)) {
+            activeDaysCount++;
+          }
+          col.push({ iso, isFuture, st, shielded, weekday: WEEKDAY_SHORT[d] });
+          cursor.setDate(cursor.getDate() + 1);
+        }
+        weeks.push(col);
+      }
+
+      if (summaryEl) {
+        summaryEl.textContent = `${activeDaysCount} dia${activeDaysCount === 1 ? '' : 's'} ativo${activeDaysCount === 1 ? '' : 's'} nas últimas 12 semanas`;
+      }
+
+      const getCellClass = (cell) => {
+        if (cell.isFuture) return 'bg-transparent border border-dashed border-[#2A2F3A]/40 opacity-30';
+        if (cell.shielded) return 'bg-sky-400 border border-sky-300 shadow-sm';
+        if (cell.st.total === 0 || cell.st.done === 0) return 'bg-[#1A1D24] border border-[#2A2F3A]';
+        if (cell.st.pct >= 100) return 'bg-[#10B981] border border-[#34D399] shadow-sm';
+        if (cell.st.pct >= 80) return 'bg-[#10B981]/75 border border-[#10B981]';
+        if (cell.st.pct >= 40) return 'bg-[#10B981]/50 border border-[#10B981]/60';
+        return 'bg-[#10B981]/25 border border-[#10B981]/40';
+      };
+
+      gridBox.innerHTML = `
+        <div class="inline-flex items-start gap-2 min-w-max">
+          <div class="grid grid-rows-7 gap-1.5 text-[10px] font-semibold pr-1 pt-0.5" style="color: var(--text-secondary);">
+            <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+          </div>
+          <div class="grid grid-cols-12 gap-1.5">
+            ${weeks.map(col => `
+              <div class="grid grid-rows-7 gap-1.5">
+                ${col.map(cell => {
+                  const tip = cell.isFuture
+                    ? `${cell.weekday}, ${formatDisplayDate(cell.iso)} (futuro)`
+                    : cell.shielded
+                      ? `🛡️ ${cell.weekday}, ${formatDisplayDate(cell.iso)} — Protegido com Escudo`
+                      : `${cell.weekday}, ${formatDisplayDate(cell.iso)} — ${cell.st.pct}% (${cell.st.done}/${cell.st.total})`;
+                  return `<button type="button" ${cell.isFuture ? 'disabled' : `onclick="handleDateChange('${cell.iso}')"`} title="${escapeHtml(tip)}" aria-label="${escapeHtml(tip)}" class="w-4 h-4 sm:w-5 sm:h-5 rounded-[5px] transition hover:scale-110 ${getCellClass(cell)}"></button>`;
+                }).join('')}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
     }
 
     function copyNaturalWeeklySummary() {
