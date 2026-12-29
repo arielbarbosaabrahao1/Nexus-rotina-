@@ -51,7 +51,7 @@ if (window.pdfjsLib) {
     const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
     const ICS_DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
-    const DEFAULT_PREFS = {
+        const DEFAULT_PREFS = {
       palette: 'padrao',
       highContrast: false,
       dyslexiaFont: false,
@@ -60,9 +60,11 @@ if (window.pdfjsLib) {
       fontScale: 1,
       calmMode: false,
       ttsEnabled: false,
+      screenReaderAssist: false,
       vlibrasEnabled: false,
       cookieConsent: null
     };
+
 
     let prefs = loadPrefs();
     let backendConfig = loadBackendConfig();
@@ -1145,6 +1147,88 @@ if (window.pdfjsLib) {
 
       updateQuickPaletteCheckmarks();
     }
+
+        // =========================================================================
+    // LEITOR DE INTERFACE INTEGRADO (NARRAÇÃO DE CLIQUES E FOCO PARA PCD VISUAL)
+    // =========================================================================
+    let lastNarratedStamp = '';
+
+    function speakInterfaceElement(text) {
+      if (!prefs.screenReaderAssist || !('speechSynthesis' in window)) return;
+      const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+      if (!clean) return;
+
+      const stamp = `${clean}_${Math.floor(Date.now() / 600)}`;
+      if (stamp === lastNarratedStamp) return;
+      lastNarratedStamp = stamp;
+
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = 'pt-BR';
+        utter.rate = 1.08;
+        window.speechSynthesis.speak(utter);
+      } catch (_) {}
+    }
+
+    function describeTargetForScreenReader(el) {
+      if (!el || el === document.body || el === document.documentElement) return '';
+
+      const interactive = el.closest('button, a, input, select, textarea, [role="button"], [role="tab"], label');
+      const target = interactive || el;
+
+      const aria = target.getAttribute?.('aria-label') || target.getAttribute?.('title') || '';
+      const tag = target.tagName?.toLowerCase() || '';
+
+      if (tag === 'input') {
+        const type = (target.type || 'text').toLowerCase();
+        const labelEl = target.id ? document.querySelector(`label[for="${target.id}"]`) : target.closest('label');
+        const labelTxt = aria || labelEl?.innerText || target.placeholder || 'Campo de texto';
+        if (type === 'checkbox' || type === 'radio') {
+          return `${labelTxt}, ${target.checked ? 'marcado' : 'desmarcado'}`;
+        }
+        return `Campo ${labelTxt}`;
+      }
+
+      if (tag === 'select') {
+        const selectedTxt = target.options?.[target.selectedIndex]?.text || '';
+        return `Seletor ${aria || 'opções'}, selecionado: ${selectedTxt}`;
+      }
+
+      if (tag === 'textarea') {
+        return `Área de texto ${aria || target.placeholder || ''}`;
+      }
+
+      if (tag === 'button' || target.getAttribute?.('role') === 'button') {
+        const btnText = aria || target.innerText || 'Botão';
+        const pressed = target.getAttribute?.('aria-pressed');
+        const expanded = target.getAttribute?.('aria-expanded');
+        let state = '';
+        if (pressed === 'true') state = ', ativado';
+        else if (pressed === 'false') state = ', desativado';
+        else if (expanded === 'true') state = ', expandido';
+        else if (expanded === 'false') state = ', recolhido';
+        return `Botão ${btnText}${state}`;
+      }
+
+      const rawText = (aria || target.innerText || '').trim();
+      if (rawText && rawText.length <= 180) {
+        return rawText;
+      }
+      return '';
+    }
+
+    document.addEventListener('click', (e) => {
+      if (!prefs.screenReaderAssist) return;
+      const desc = describeTargetForScreenReader(e.target);
+      if (desc) speakInterfaceElement(desc);
+    }, true);
+
+    document.addEventListener('focusin', (e) => {
+      if (!prefs.screenReaderAssist) return;
+      const desc = describeTargetForScreenReader(e.target);
+      if (desc) speakInterfaceElement(desc);
+    }, true);
 
     function ensureVLibrasScriptLoaded() {
       if (window.__nexusVlibrasLoaded) return;
@@ -4802,6 +4886,8 @@ if (window.pdfjsLib) {
               <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Régua de Leitura</span><input type="checkbox" ${prefs.readingRuler?'checked':''} onchange="prefs.readingRuler=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
               <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Máscara de Foco</span><input type="checkbox" ${prefs.readingMask?'checked':''} onchange="prefs.readingMask=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
               <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Modo Calmo (Sem animações)</span><input type="checkbox" ${prefs.calmMode?'checked':''} onchange="prefs.calmMode=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitor de Interface por Clique e Foco (Deficiência Visual)</span><input type="checkbox" ${prefs.screenReaderAssist?'checked':''} onchange="prefs.screenReaderAssist=this.checked; savePrefs(); if(this.checked) speakInterfaceElement('Leitor de interface ativado. Clique ou navegue com Tab para ouvir cada elemento.');" class="w-4 h-4 accent-[#10B981]" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitura em voz alta automática (TTS)</span><input type="checkbox" ${prefs.ttsEnabled?'checked':''} onchange="prefs.ttsEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
               <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitura em voz alta automática (TTS)</span><input type="checkbox" ${prefs.ttsEnabled?'checked':''} onchange="prefs.ttsEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
               <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Tradutor VLibras (Libras)</span><input type="checkbox" ${prefs.vlibrasEnabled?'checked':''} onchange="prefs.vlibrasEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
             </div>
