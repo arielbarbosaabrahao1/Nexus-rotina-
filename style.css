@@ -832,3 +832,60 @@
 #fin-category-cards > div {
   min-width: 0 !important;
 }
+
+/* =========================================================
+   SHELL FIXO ESTILO GEMINI (APENAS O CHAT ROLA INTERNAMENTE)
+   ========================================================= */
+#app-screen:not(.hidden) {
+  display: flex !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+}
+
+#app-screen > div:not(#main-sidebar):not(#chat-history-column) {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow: hidden !important;
+}
+
+#main-sidebar {
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  overflow-y: auto !important;
+  flex-shrink: 0 !important;
+}
+
+#view-chat:not(.hidden) {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+#chat-messages-box:not(.hidden) {
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+
+#composer-bottom-slot {
+  flex-shrink: 0 !important;
+}
+
+/* Mantém rolagem interna nas demais abas (Rotina, Faturas, Painel, etc.) */
+#view-projetos:not(.hidden),
+#view-rotina:not(.hidden),
+#view-faturas:not(.hidden),
+#view-painel:not(.hidden),
+#view-relatorios:not(.hidden) {
+  flex: 1 1 0% !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+}
