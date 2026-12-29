@@ -3959,12 +3959,19 @@ if (window.pdfjsLib) {
           proposalHtml = `<div class="mt-2.5 px-3 py-1.5 rounded-xl bg-zinc-500/10 border border-zinc-400/40 text-[11px] opacity-80">Ação cancelada pelo usuário.</div>`;
         }
 
-        const isCrisis = Boolean(m.isSafetyAlert);
+               const isCrisis = Boolean(m.isSafetyAlert);
+        const isReadingThis = currentlySpokenMessageKey === `${conv.id}_${idx}`;
         return `
           <div class="flex justify-start ux-arc-enter">
             <div class="max-w-[90%] rounded-2xl rounded-tl-sm px-4 py-3 text-xs sm:text-sm border shadow-sm leading-relaxed ${isCrisis ? 'border-red-500 bg-red-50 text-red-950' : ''}" style="${isCrisis ? '' : 'background-color: var(--bg-card); border-color: var(--border-color);'}">
               ${formatAssistantMarkdown(m.content)}
               ${proposalHtml}
+              <div class="mt-2.5 pt-2 border-t flex items-center justify-end" style="border-color: var(--border-color);">
+                <button type="button" onclick="speakSpecificMessage('${conv.id}', ${idx})" aria-label="${isReadingThis ? 'Parar leitura em voz alta' : 'Ouvir resposta em voz alta'}" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition hover:opacity-85 ${isReadingThis ? 'bg-[#10B981]/20 text-[#34D399]' : 'opacity-75 hover:opacity-100'}">
+                  <span>${isReadingThis ? '⏹' : '🔊'}</span>
+                  <span>${isReadingThis ? 'Parar' : 'Ouvir'}</span>
+                </button>
+              </div>
             </div>
           </div>
         `;
@@ -4067,7 +4074,9 @@ if (window.pdfjsLib) {
       });
       saveCurrentUser(user);
       renderActiveConversation();
-      speakIfEnabled(result.reply.replace(/[*`#]/g, ''));
+            speakIfEnabled(result.reply, () => {
+        if (isVoiceLiveActive) restartVoiceListeningManually();
+      });
     }
 
         async function requestNexusAssistantReply(user, conv, text, attachment) {
@@ -4259,21 +4268,370 @@ if (window.pdfjsLib) {
       showToast('Ação cancelada.', null, 'info');
     }
 
-    // =========================================================================
-    // 14. VOZ (DITADO SIMPLES, TTS E COMUNICAÇÃO BILATERAL)
+       // =========================================================================
+    // 14. VOZ (COMANDOS DE ACESSIBILIDADE, DITADO, TTS E VOZ AO VIVO)
     // =========================================================================
     let speechRecognitionInstance = null;
     let isVoiceLiveActive = false;
+    let isAssistantSpeaking = false;
 
-    function speakIfEnabled(text) {
-      if (!prefs.ttsEnabled && !isVoiceLiveActive) return;
-      if (!('speechSynthesis' in window)) return;
+    function getSpeechRecognitionConstructor() {
+      return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    }
+
+    function speakIfEnabled(text, onEndCallback = null) {
+      const cleanText = String(text || '')
+        .replace(/```[\s\(\S\)]*?```/g, ' bloco de código ')
+        .replace(/[*`#_>-]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 700);
+
+      if (!cleanText || (!prefs.ttsEnabled && !isVoiceLiveActive)) {
+        if (typeof onEndCallback === 'function') onEndCallback();
+        return;
+      }
+
+      if (!('speechSynthesis' in window)) {
+        if (typeof onEndCallback === 'function') onEndCallback();
+        return;
+      }
+
       try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text.slice(0, 600));
+        const utter = new SpeechSynthesisUtterance(cleanText);
         utter.lang = 'pt-BR';
+        utter.rate = 1.03;
+
+        isAssistantSpeaking = true;
+        utter.onend = () => {
+          isAssistantSpeaking = false;
+          if (typeof onEndCallback === 'function') onEndCallback();
+        };
+        utter.onerror = () => {
+          isAssistantSpeaking = false;
+          if (typeof onEndCallback === 'function') onEndCallback();
+        };
+
         window.speechSynthesis.speak(utter);
+      } catch (_) {
+        isAssistantSpeaking = false;
+        if (typeof onEndCallback === 'function') onEndCallback();
+      }
+    }
+     function readLastAssistantReplyAloud() {
+      const user = getCurrentUser();
+      const conv = user?.conversations?.find(c => c.id === activeConversationId);
+      const lastAssistant = [...(conv?.messages || [])].reverse().find(m => m.role === 'assistant');
+      if (!lastAssistant) {
+        showToast('Ainda não há resposta do assistente para ler.', null, 'info');
+        return;
+      }
+      const prevTts = prefs.ttsEnabled;
+      prefs.ttsEnabled = true;
+      speakIfEnabled(lastAssistant.content, () => {
+        prefs.ttsEnabled = prevTts;
+      });
+      showToast('Lendo resposta em voz alta...', null, 'info');
+    }
+
+        let currentlySpokenMessageKey = null;
+
+    function speakSpecificMessage(convId, msgIdx) {
+      if (!('speechSynthesis' in window)) {
+        showToast('Leitura em voz alta não suportada neste navegador.', null, 'warning');
+        return;
+      }
+
+      const key = `${convId}_${msgIdx}`;
+      if (currentlySpokenMessageKey === key && window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+        currentlySpokenMessageKey = null;
+        renderActiveConversation();
+        return;
+      }
+
+      const user = getCurrentUser();
+      const conv = user?.conversations?.find(c => c.id === convId);
+      const msg = conv?.messages?.[msgIdx];
+      if (!msg || !msg.content) return;
+
+      currentlySpokenMessageKey = key;
+      renderActiveConversation();
+
+      const prevTts = prefs.ttsEnabled;
+      prefs.ttsEnabled = true;
+      speakIfEnabled(msg.content, () => {
+        prefs.ttsEnabled = prevTts;
+        if (currentlySpokenMessageKey === key) {
+          currentlySpokenMessageKey = null;
+          renderActiveConversation();
+        }
+      });
+    }
+
+    function tryExecuteVoiceAccessibilityCommand(rawTranscript) {
+      const cmd = normalizeText(rawTranscript).trim();
+      if (!cmd) return false;
+
+      // Navegação por voz entre telas
+      if (/\b(abrir|ir para|mostrar)\b.*\b(chat|conversa|inicio)\b/.test(cmd)) {
+        switchMainView('chat');
+        showToast('Comando de voz: Chat aberto.', null, 'success');
+        speakIfEnabled('Abrindo chat.');
+        return true;
+      }
+      if (/\b(abrir|ir para|mostrar)\b.*\b(rotina|agenda|habitos)\b/.test(cmd)) {
+        switchMainView('rotina');
+        showToast('Comando de voz: Agenda de Rotina aberta.', null, 'success');
+        speakIfEnabled('Abrindo agenda de rotina.');
+        return true;
+      }
+      if (/\b(abrir|ir para|mostrar)\b.*\b(faturas|cartao|gastos)\b/.test(cmd)) {
+        switchMainView('faturas');
+        showToast('Comando de voz: Faturas do Cartão abertas.', null, 'success');
+        speakIfEnabled('Abrindo faturas do cartão.');
+        return true;
+      }
+      if (/\b(abrir|ir para|mostrar)\b.*\b(projetos)\b/.test(cmd)) {
+        switchMainView('projetos');
+        showToast('Comando de voz: Projetos abertos.', null, 'success');
+        speakIfEnabled('Abrindo projetos.');
+        return true;
+      }
+      if (/\b(abrir|ir para|mostrar)\b.*\b(painel|produtividade)\b/.test(cmd)) {
+        switchMainView('painel');
+        showToast('Comando de voz: Painel aberto.', null, 'success');
+        speakIfEnabled('Abrindo painel de produtividade.');
+        return true;
+      }
+      if (/\b(abrir|ir para|mostrar)\b.*\b(relatorios)\b/.test(cmd)) {
+        switchMainView('relatorios');
+        showToast('Comando de voz: Relatórios abertos.', null, 'success');
+        speakIfEnabled('Abrindo relatórios.');
+        return true;
+      }
+      if (/\b(abrir|ir para)\b.*\b(configuracoes|acessibilidade)\b/.test(cmd)) {
+        openSettings('acessibilidade');
+        showToast('Comando de voz: Configurações de acessibilidade.', null, 'success');
+        speakIfEnabled('Abrindo configurações de acessibilidade.');
+        return true;
+      }
+
+      // Recursos inclusivos por voz
+      if (/\b(alto contraste|contraste)\b/.test(cmd)) {
+        prefs.highContrast = !prefs.highContrast;
+        savePrefs();
+        const msg = prefs.highContrast ? 'Alto contraste ativado.' : 'Alto contraste desativado.';
+        showToast(msg, null, 'success');
+        speakIfEnabled(msg);
+        return true;
+      }
+      if (/\b(dislexia|fonte lexend)\b/.test(cmd)) {
+        prefs.dyslexiaFont = !prefs.dyslexiaFont;
+        savePrefs();
+        const msg = prefs.dyslexiaFont ? 'Fonte para dislexia ativada.' : 'Fonte padrão restaurada.';
+        showToast(msg, null, 'success');
+        speakIfEnabled(msg);
+        return true;
+      }
+      if (/\b(dia dificil|rotina minima)\b/.test(cmd)) {
+        toggleHardDayMode();
+        speakIfEnabled(isHardDayModeActive ? 'Modo dia difícil ativado.' : 'Rotina completa restaurada.');
+        return true;
+      }
+      if (/\b(passo a passo|rotina visual)\b/.test(cmd)) {
+        toggleVisualRoutineModal();
+        speakIfEnabled('Abrindo rotina visual passo a passo.');
+        return true;
+      }
+      if (/\b(ler resposta|leia a resposta|repetir resposta)\b/.test(cmd)) {
+        readLastAssistantReplyAloud();
+        return true;
+      }
+      if (/\b(parar voz|silencio|calar)\b/.test(cmd)) {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        stopVoiceLiveSession();
+        showToast('Voz interrompida.', null, 'info');
+        return true;
+      }
+
+      return false;
+    }
+
+    function formatSpeechErrorMessage(errCode) {
+      if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+        return 'Permissão de microfone negada. Clique no cadeado ao lado da URL e libere o microfone.';
+      }
+      if (errCode === 'no-speech') {
+        return 'Nenhuma fala detectada. Tente falar mais perto do microfone.';
+      }
+      if (errCode === 'audio-capture') {
+        return 'Nenhum microfone encontrado conectado neste dispositivo.';
+      }
+      if (errCode === 'network') {
+        return 'O reconhecimento de voz precisa de conexão com a internet.';
+      }
+      return 'Não foi possível capturar o áudio. Verifique seu microfone e tente novamente.';
+    }
+
+    function startSingleVoiceDictation() {
+      const SR = getSpeechRecognitionConstructor();
+      if (!SR) {
+        showToast('Seu navegador não suporta comando de voz (use Chrome, Edge ou Brave).', null, 'warning');
+        return;
+      }
+
+      if (speechRecognitionInstance) {
+        try { speechRecognitionInstance.abort(); } catch (_) {}
+        speechRecognitionInstance = null;
+      }
+
+      const rec = new SR();
+      rec.lang = 'pt-BR';
+      rec.interimResults = true;
+      rec.continuous = false;
+
+      const label = document.getElementById('mic-status-label');
+      const input = document.getElementById('chat-input');
+      const baseText = input ? input.value : '';
+      let finalTranscript = '';
+
+      if (label) {
+        label.textContent = '🎙️ Ouvindo comando ou mensagem...';
+        label.classList.remove('hidden');
+      }
+
+      rec.onresult = (ev) => {
+        let interim = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const piece = ev.results[i][0]?.transcript || '';
+          if (ev.results[i].isFinal) {
+            finalTranscript += piece;
+          } else {
+            interim += piece;
+          }
+        }
+        if (input) {
+          const preview = (finalTranscript || interim).trim();
+          input.value = baseText ? `${baseText} ${preview}` : preview;
+        }
+      };
+
+      rec.onend = () => {
+        if (label) label.classList.add('hidden');
+        speechRecognitionInstance = null;
+        const spoken = finalTranscript.trim();
+        if (!spoken) return;
+
+        // Se for um comando de voz de acessibilidade/navegação, executa na hora e limpa o campo
+        if (tryExecuteVoiceAccessibilityCommand(spoken)) {
+          if (input) input.value = baseText;
+        } else {
+          showToast('Texto transcrito! Pressione Enter ou clique em Enviar.', null, 'success');
+        }
+      };
+
+      rec.onerror = (ev) => {
+        if (label) label.classList.add('hidden');
+        speechRecognitionInstance = null;
+        if (ev.error !== 'aborted') {
+          showToast(formatSpeechErrorMessage(ev.error), null, 'warning');
+        }
+      };
+
+      try {
+        rec.start();
+        speechRecognitionInstance = rec;
+      } catch (_) {
+        if (label) label.classList.add('hidden');
+        showToast('Não foi possível iniciar o microfone.', null, 'error');
+      }
+    }
+
+    function toggleNexusVoiceLive() {
+      if (isVoiceLiveActive) {
+        stopVoiceLiveSession();
+        return;
+      }
+      const SR = getSpeechRecognitionConstructor();
+      if (!SR) {
+        showToast('Seu navegador não suporta conversa por voz ao vivo (use Chrome ou Edge).', null, 'warning');
+        return;
+      }
+      isVoiceLiveActive = true;
+      document.getElementById('nexus-voice-overlay')?.classList.remove('hidden');
+      restartVoiceListeningManually();
+    }
+
+    function restartVoiceListeningManually() {
+      if (!isVoiceLiveActive || isAssistantSpeaking) return;
+      const SR = getSpeechRecognitionConstructor();
+      if (!SR) {
+        stopVoiceLiveSession();
+        return;
+      }
+
+      if (speechRecognitionInstance) {
+        try { speechRecognitionInstance.abort(); } catch (_) {}
+      }
+
+      const rec = new SR();
+      rec.lang = 'pt-BR';
+      rec.interimResults = false;
+      rec.continuous = false;
+
+      rec.onresult = (ev) => {
+        const transcript = (ev.results?.[0]?.[0]?.transcript || '').trim();
+        if (!transcript) return;
+
+        if (tryExecuteVoiceAccessibilityCommand(transcript)) {
+          setTimeout(() => {
+            if (isVoiceLiveActive && !isAssistantSpeaking) restartVoiceListeningManually();
+          }, 900);
+          return;
+        }
+
+        const input = document.getElementById('chat-input');
+        if (input) {
+          input.value = transcript;
+          handleSendMessage(new Event('submit'));
+        }
+      };
+
+      rec.onend = () => {
+        speechRecognitionInstance = null;
+        // Continua ouvindo automaticamente enquanto o modo voz ao vivo estiver aberto
+        if (isVoiceLiveActive && !isAssistantSpeaking) {
+          setTimeout(() => restartVoiceListeningManually(), 350);
+        }
+      };
+
+      rec.onerror = (ev) => {
+        speechRecognitionInstance = null;
+        if (ev.error === 'not-allowed' || ev.error === 'audio-capture') {
+          showToast(formatSpeechErrorMessage(ev.error), null, 'error');
+          stopVoiceLiveSession();
+        } else if (isVoiceLiveActive && ev.error === 'no-speech') {
+          setTimeout(() => restartVoiceListeningManually(), 350);
+        }
+      };
+
+      try {
+        rec.start();
+        speechRecognitionInstance = rec;
       } catch (_) {}
+    }
+
+    function stopVoiceLiveSession() {
+      isVoiceLiveActive = false;
+      isAssistantSpeaking = false;
+      document.getElementById('nexus-voice-overlay')?.classList.add('hidden');
+      if (speechRecognitionInstance) {
+        try { speechRecognitionInstance.abort(); } catch (_) {}
+        speechRecognitionInstance = null;
+      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     }
 
     function startSingleVoiceDictation() {
