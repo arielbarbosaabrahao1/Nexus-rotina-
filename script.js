@@ -4860,7 +4860,7 @@ if (window.pdfjsLib) {
             </div>
           </form>
         `;
-      } else if (tab === 'acessibilidade') {
+            } else if (tab === 'acessibilidade') {
         area.innerHTML = `
           <div class="space-y-5 text-xs">
             <div>
@@ -4881,18 +4881,18 @@ if (window.pdfjsLib) {
                 <span class="font-semibold">Tamanho da fonte (${Math.round(prefs.fontScale*100)}%)</span>
                 <input type="range" min="0.85" max="1.35" step="0.05" value="${prefs.fontScale}" oninput="prefs.fontScale=Number(this.value); savePrefs();" />
               </div>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Alto Contraste (WCAG AAA)</span><input type="checkbox" ${prefs.highContrast?'checked':''} onchange="prefs.highContrast=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Fonte para Dislexia (Lexend)</span><input type="checkbox" ${prefs.dyslexiaFont?'checked':''} onchange="prefs.dyslexiaFont=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Régua de Leitura</span><input type="checkbox" ${prefs.readingRuler?'checked':''} onchange="prefs.readingRuler=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Máscara de Foco</span><input type="checkbox" ${prefs.readingMask?'checked':''} onchange="prefs.readingMask=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Modo Calmo (Sem animações)</span><input type="checkbox" ${prefs.calmMode?'checked':''} onchange="prefs.calmMode=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Alto Contraste</span><input type="checkbox" ${prefs.highContrast?'checked':''} onchange="prefs.highContrast=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Fonte para Dislexia</span><input type="checkbox" ${prefs.dyslexiaFont?'checked':''} onchange="prefs.dyslexiaFont=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Régua de Leitura</span><input type="checkbox" ${prefs.readingRuler?'checked':''} onchange="prefs.readingRuler=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Máscara de Foco</span><input type="checkbox" ${prefs.readingMask?'checked':''} onchange="prefs.readingMask=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Modo Calmo (Sem animações)</span><input type="checkbox" ${prefs.calmMode?'checked':''} onchange="prefs.calmMode=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
               <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitor de Interface por Clique e Foco (Deficiência Visual)</span><input type="checkbox" ${prefs.screenReaderAssist?'checked':''} onchange="prefs.screenReaderAssist=this.checked; savePrefs(); if(this.checked) speakInterfaceElement('Leitor de interface ativado. Clique ou navegue com Tab para ouvir cada elemento.');" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitura em voz alta automática (TTS)</span><input type="checkbox" ${prefs.ttsEnabled?'checked':''} onchange="prefs.ttsEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitura em voz alta automática (TTS)</span><input type="checkbox" ${prefs.ttsEnabled?'checked':''} onchange="prefs.ttsEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Tradutor VLibras (Libras)</span><input type="checkbox" ${prefs.vlibrasEnabled?'checked':''} onchange="prefs.vlibrasEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-violet-700" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitura em voz alta automática (TTS)</span><input type="checkbox" ${prefs.ttsEnabled?'checked':''} onchange="toggleAutoTtsPreference(this.checked)" class="w-4 h-4 accent-[#10B981]" /></label>
+              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Tradutor VLibras (Libras)</span><input type="checkbox" ${prefs.vlibrasEnabled?'checked':''} onchange="prefs.vlibrasEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
             </div>
           </div>
         `;
+
       } else if (tab === 'ajuda') {
         area.innerHTML = `
           <div class="space-y-4 text-xs">
@@ -4936,6 +4936,25 @@ if (window.pdfjsLib) {
         model: document.getElementById('cfg-model').value
       });
       showToast('Configurações do Agente Gemini salvas!', null, 'success');
+    }
+
+        function toggleAutoTtsPreference(enabled) {
+      prefs.ttsEnabled = Boolean(enabled);
+      savePrefs();
+      if (!('speechSynthesis' in window)) {
+        showToast('Seu navegador não suporta síntese de voz.', null, 'warning');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      if (prefs.ttsEnabled) {
+        const utter = new SpeechSynthesisUtterance('Leitura em voz alta automática ativada. As respostas do chat serão lidas automaticamente.');
+        utter.lang = 'pt-BR';
+        utter.rate = 1.03;
+        window.speechSynthesis.speak(utter);
+        showToast('Leitura automática ativada!', null, 'success');
+      } else {
+        showToast('Leitura automática desativada.', null, 'info');
+      }
     }
 
     // =========================================================================
