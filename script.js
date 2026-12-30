@@ -6904,10 +6904,11 @@ if (window.pdfjsLib) {
               daysOfWeek: Array.isArray(r.daysOfWeek) ? r.daysOfWeek : [1, 2, 3, 4, 5]
             })),
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Fortaleza'
-          })
+                 })
+      });
 
         const data = await res.json().catch(() => ({}));
-
+        
         if (res.status === 401 && data.needsAuth) {
           showToast('Redirecionando para autorizar o Google Agenda...', null, 'info');
           window.location.href = data.authUrl || '/api/calendar/connect';
@@ -6947,3 +6948,4 @@ if (window.pdfjsLib) {
         showToast('Não foi possível autorizar o Google Agenda. Verifique os escopos no Google Cloud.', null, 'warning');
       }
     })();
+  
