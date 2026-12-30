@@ -146,6 +146,16 @@ const NEXUS_AGENT_TOOLS = [
   }
 ];
 
+function getGeminiKeyPool(): string[] {
+  const raw = String(process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || '');
+  return raw
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
+}
+
+const disabledKeyIndices = new Map<number, number>();
+
 export default async function handler(req: any, res: any) {
   const origin = req.headers.origin;
   if (origin === ALLOWED_ORIGIN) {
@@ -187,10 +197,10 @@ export default async function handler(req: any, res: any) {
     }
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+    const keyPool = getGeminiKeyPool();
+  if (keyPool.length === 0) {
     return res.status(500).json({
-      error: 'Variável de ambiente GEMINI_API_KEY não configurada na Vercel.',
+      error: 'Nenhuma variável GEMINI_API_KEY ou GEMINI_API_KEYS configurada na Vercel.',
     });
   }
 
@@ -262,39 +272,76 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ reply: crisisReply, model: 'safety-layer-2', crisisTriggered: true });
     }
 
-    const host = 'https://generativelanguage.' + 'googleapis.com';
+        const host = 'https://' + ['generativelanguage', 'googleapis', 'com'].join('.');
     const baseUrl = host + '/v1beta/models/';
-        const modelsToTry = [model, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+    const modelsToTry = [model, 'gemini-2.5-flash-lite', 'gemini-2.5-flash'];
+    const now = Date.now();
     let upstream: any = null;
     let data: any = null;
     let usedModel = model;
+    let usedKeySlot = 1;
 
-    for (const candidateModel of modelsToTry) {
+    outerLoop: for (const candidateModel of modelsToTry) {
       usedModel = candidateModel;
-      const endpoint = baseUrl + encodeURIComponent(candidateModel) + ':generateContent?key=' + encodeURIComponent(apiKey);
-      upstream = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: buildSystemInstruction(context) }],
-          },
-          contents,
-          tools: NEXUS_AGENT_TOOLS,
-          generationConfig: {
-            temperature: 0.7,
-            topP: 0.95,
-            maxOutputTokens: 2048,
-          },
-        }),
-      });
-      data = await upstream.json();
-      if (upstream.ok) break;
-      if (upstream.status !== 503 && upstream.status !== 429) break;
+
+      for (let i = 0; i < keyPool.length; i++) {
+        const blockedUntil = disabledKeyIndices.get(i) || 0;
+        if (blockedUntil > now) continue;
+
+        usedKeySlot = i + 1;
+        const currentKey = keyPool[i];
+        const endpoint = baseUrl + encodeURIComponent(candidateModel) + ':generateContent?key=' + encodeURIComponent(currentKey);
+
+        upstream = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{ text: buildSystemInstruction(context) }],
+            },
+            contents,
+            tools: NEXUS_AGENT_TOOLS,
+            generationConfig: {
+              temperature: 0.7,
+              topP: 0.95,
+              maxOutputTokens: 2048,
+            },
+          }),
+        });
+
+        data = await upstream.json();
+
+        if (upstream.ok) {
+          break outerLoop;
+        }
+
+        // Chave expirada, inválida ou bloqueada -> quarentena de 24h e passa para a próxima chave
+        if (upstream.status === 400 || upstream.status === 401 || upstream.status === 403) {
+          disabledKeyIndices.set(i, now + 24 * 60 * 60 * 1000);
+          continue;
+        }
+
+        // Limite de requisições por minuto (429) -> cooldown de 60s e passa para a próxima chave
+        if (upstream.status === 429) {
+          disabledKeyIndices.set(i, now + 60 * 1000);
+          continue;
+        }
+
+        // Instabilidade temporária do modelo (503) -> tenta o próximo modelo
+        if (upstream.status === 503) {
+          break;
+        }
+      }
     }
 
+    // Sanitiza todas as chaves do pool para nunca vazar nenhuma credencial em logs ou respostas
+    const sanitizeKeys = (msg: string) =>
+      keyPool.reduce((acc, k) => acc.replaceAll(k, '***'), msg);
+
     if (!upstream || !upstream.ok) {
-      const safeError = String(data?.error?.message || `Erro na API Gemini (HTTP ${upstream?.status})`).replaceAll(apiKey, '***');
+      const safeError = sanitizeKeys(
+        String(data?.error?.message || `Erro na API Gemini (HTTP ${upstream?.status || 502})`)
+      );
 
       await logAppEvent({
         level: 'error',
@@ -303,7 +350,7 @@ export default async function handler(req: any, res: any) {
         message: safeError,
         userId: authenticatedUserId,
         durationMs: Date.now() - start,
-        metadata: { model: usedModel, httpStatus: upstream?.status },
+        metadata: { model: usedModel, keySlot: usedKeySlot, httpStatus: upstream?.status },
       });
 
       return res.status(upstream?.status || 502).json({ error: safeError });
@@ -360,8 +407,9 @@ export default async function handler(req: any, res: any) {
     });
 
     return res.status(200).json({ reply, model: usedModel, toolCall });
-  } catch (err: any) {
-    const safeCatch = String(err?.message || 'Erro interno no endpoint /api/chat.').replaceAll(apiKey, '***');
+   } catch (err: any) {
+    const rawCatch = String(err?.message || 'Erro interno no endpoint /api/chat.');
+    const safeCatch = getGeminiKeyPool().reduce((acc, k) => acc.replaceAll(k, '***'), rawCatch);
 
     await logAppEvent({
       level: 'error',
