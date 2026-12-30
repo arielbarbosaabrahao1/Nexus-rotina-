@@ -77,10 +77,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const days = Array.isArray(r.daysOfWeek) && r.daysOfWeek.length
       ? r.daysOfWeek.filter((d: unknown) => typeof d === 'number' && d >= 0 && d <= 6)
       : [1, 2, 3, 4, 5];
-
+  
     const startDate = getNextValidDateStr(days, timeZone);
-    const startTime = /^\d{2}:\d{2}$/.test(String(r.time)) ? String(r.time) : '08:00';
-    const endTime = /^\d{2}:\d{2}$/.test(String(r.endTime)) ? String(r.endTime) : addMinutesToTime(startTime, 45);
+        const rawTime = String(r.time || '').trim();
+    const timeMatch = rawTime.match(/^(\d{1,2}):(\d{2})$/);
+    const startTime = timeMatch
+      ? `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`
+      : '08:00';
+
+    const rawEnd = String(r.endTime || '').trim();
+    const endMatch = rawEnd.match(/^(\d{1,2}):(\d{2})$/);
+    const endTime = endMatch
+      ? `${endMatch[1].padStart(2, '0')}:${endMatch[2]}`
+      : addMinutesToTime(startTime, 45);
+      
     const byDay = days.map((d: number) => ICS_DAYS[d]).join(',');
 
     const eventBody = {
@@ -104,15 +114,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     };
 
-           const calendarEventsUrl = 'https://' + ['www', 'googleapis', 'com'].join('.') + '/calendar/v3/calendars/primary/events';
-    const gRes = await fetch(calendarEventsUrl, {
-      method: 'POST',
+        const eventId = `nexus${String(r.id).replace(/[^a-z0-9]/gi, '').toLowerCase()}`.slice(0, 40);
+    const baseCalendarUrl = 'https://' + ['www', 'googleapis', 'com'].join('.') + '/calendar/v3/calendars/primary/events';
+
+    // Tenta atualizar (PUT) se o evento já existe; se não existir (404), cria (POST)
+    let gRes = await fetch(`${baseCalendarUrl}/${eventId}`, {
+      method: 'PUT',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json'
       },
       body: JSON.stringify(eventBody)
     });
+
+    if (gRes.status === 404) {
+      gRes = await fetch(baseCalendarUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ id: eventId, ...eventBody })
+      });
+    }
 
     if (gRes.status === 401) {
       return res.status(401).json({
@@ -122,10 +146,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
-    if (gRes.ok) {
+           if (gRes.ok) {
       createdCount++;
+    } else {
+      const errData = await gRes.json().catch(() => ({}));
+      return res.status(gRes.status).json({
+        error: errData?.error?.message || `Google Calendar retornou erro HTTP ${gRes.status}`
+      });
     }
-  }
+  } // <-- 1. Fecha o loop for (const r of routines)
 
   return res.status(200).json({
     ok: true,
