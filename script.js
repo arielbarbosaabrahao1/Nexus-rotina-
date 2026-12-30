@@ -3004,14 +3004,81 @@ if (window.pdfjsLib) {
       `).join('');
     }
 
+        let openNotebookMenuId = null;
+
+    function toggleNotebookOptionsMenu(e, projectId) {
+      e.stopPropagation();
+      openNotebookMenuId = openNotebookMenuId === projectId ? null : projectId;
+      renderConversationList();
+    }
+
+    document.addEventListener('click', (e) => {
+      if (openNotebookMenuId && !e.target.closest('.notebook-menu-container')) {
+        openNotebookMenuId = null;
+        renderConversationList();
+      }
+    });
+
+    function renameProjectPrompt(e, projectId) {
+      e.stopPropagation();
+      openNotebookMenuId = null;
+      const user = getCurrentUser();
+      if (!user) return;
+      const proj = (user.projects || []).find(p => p.id === projectId);
+      if (!proj) return;
+
+      const newName = prompt('Novo nome do notebook:', proj.name);
+      if (newName === null) {
+        renderConversationList();
+        return;
+      }
+
+      const trimmed = newName.trim().slice(0, 80);
+      if (!trimmed) {
+        showToast('O nome do notebook não pode ficar vazio.', null, 'warning');
+        renderConversationList();
+        return;
+      }
+
+      proj.name = trimmed;
+      saveCurrentUser(user);
+
+      if (activeProjectId === projectId) {
+        const bannerName = document.getElementById('active-project-name');
+        if (bannerName) bannerName.textContent = proj.name;
+      }
+
+      renderProjectsView();
+      renderConversationList();
+      showToast(`Notebook renomeado para "${trimmed}".`, null, 'success');
+    }
+
+    function confirmDeleteProjectFromSidebar(e, projectId) {
+      e.stopPropagation();
+      openNotebookMenuId = null;
+      const user = getCurrentUser();
+      if (!user) return;
+      const proj = (user.projects || []).find(p => p.id === projectId);
+      if (!proj) return;
+
+      const confirmed = confirm(`Tem certeza que deseja excluir o projeto "${proj.name}"?\n\nEssa ação removerá o notebook permanentemente.`);
+      if (!confirmed) {
+        renderConversationList();
+        return;
+      }
+
+      deleteProject(projectId);
+    }
+
     function deleteProject(id) {
       const user = getCurrentUser();
       if (!user) return;
-      user.projects = user.projects.filter(p => p.id !== id);
+      user.projects = (user.projects || []).filter(p => p.id !== id);
       if (activeProjectId === id) clearActiveProject();
       saveCurrentUser(user);
       renderProjectsView();
-      showToast('Projeto removido.', null, 'info');
+      renderConversationList();
+      showToast('Notebook excluído.', null, 'info');
     }
 
     // =========================================================================
@@ -3195,18 +3262,6 @@ if (window.pdfjsLib) {
       renderDailyChecklist();
       refreshAnalyticsViews();
       showToast(`"${cleanTitle}" atualizado com sucesso!`, null, 'success');
-    }
-
-    function getNextValidDateCompact(daysOfWeek) {
-      const validDays = Array.isArray(daysOfWeek) && daysOfWeek.length ? daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
-      const cursor = new Date();
-      for (let i = 0; i < 7; i++) {
-        if (validDays.includes(cursor.getDay())) {
-          return getLocalDateISO(cursor).replace(/-/g, '');
-        }
-        cursor.setDate(cursor.getDate() + 1);
-      }
-      return getLocalDateISO(new Date()).replace(/-/g, '');
     }
 
     function removeRoutineItem(id) {
@@ -4386,7 +4441,7 @@ if (window.pdfjsLib) {
       }
     }
 
-    function renderConversationList() {
+        function renderConversationList() {
       const user = getCurrentUser();
       const convBox = document.getElementById('conversation-list');
       const nbBox = document.getElementById('sidebar-notebooks-list');
@@ -4394,7 +4449,7 @@ if (window.pdfjsLib) {
 
       const query = normalizeText(document.getElementById('sidebar-search-input')?.value || '').trim();
 
-      // 1. Renderiza Notebooks (Projetos) no estilo Gemini
+      // 1. Notebooks com ícone estilo Gemini + menu de 3 pontinhos (⋮)
       if (nbBox) {
         const projects = (user.projects || []).filter(p =>
           !query || normalizeText(p.name).includes(query) || normalizeText(p.instructions).includes(query)
@@ -4402,32 +4457,73 @@ if (window.pdfjsLib) {
 
         if (!projects.length) {
           nbBox.innerHTML = query
-            ? `<p class="text-[11px] opacity-60 px-2.5 py-1.5">Nenhum notebook encontrado.</p>`
+            ? `<p class="text-[12px] px-3 py-1.5" style="color: var(--text-secondary);">Nenhum notebook encontrado.</p>`
             : '';
         } else {
           nbBox.innerHTML = projects.map(p => {
             const isSelected = activeProjectId === p.id;
+            const isMenuOpen = openNotebookMenuId === p.id;
+
             return `
-              <button
-                type="button"
-                onclick="toggleSidebarNotebook('${p.id}')"
-                title="${escapeHtml(p.instructions || p.name)}"
-                class="w-full min-h-[36px] px-2.5 py-2 rounded-xl text-xs flex items-center gap-2.5 text-left transition ${
-                  isSelected
-                    ? 'bg-white/10 font-semibold text-white'
-                    : 'hover:bg-white/5 opacity-85 hover:opacity-100'
-                }"
-              >
-                <span class="shrink-0 opacity-80" aria-hidden="true">📓</span>
-                <span class="truncate flex-1">${escapeHtml(p.name)}</span>
-                ${isSelected ? '<span class="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0"></span>' : ''}
-              </button>
+              <div class="notebook-menu-container relative group flex items-center rounded-full transition ${
+                isSelected ? 'bg-white/15 font-semibold' : 'hover:bg-white/[0.07] font-medium'
+              }" style="color: var(--text-primary);">
+                <button
+                  type="button"
+                  onclick="toggleSidebarNotebook('${p.id}')"
+                  title="${escapeHtml(p.instructions || p.name)}"
+                  class="flex-1 min-h-[38px] pl-3 pr-1 py-2 text-[13.5px] leading-snug tracking-[-0.01em] flex items-center gap-3 text-left min-w-0"
+                >
+                  <svg class="w-[17px] h-[17px] shrink-0 opacity-85" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+                  </svg>
+                  <span class="truncate flex-1">${escapeHtml(p.name)}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onclick="toggleNotebookOptionsMenu(event, '${p.id}')"
+                  aria-label="Opções do notebook ${escapeHtml(p.name)}"
+                  aria-expanded="${isMenuOpen}"
+                  title="Opções"
+                  class="w-7 h-7 mr-1.5 rounded-full flex items-center justify-center opacity-75 hover:opacity-100 hover:bg-white/10 transition shrink-0 ${
+                    isMenuOpen || isSelected ? 'opacity-100' : 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100'
+                  }"
+                >
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="12" cy="5" r="1.8"/>
+                    <circle cx="12" cy="12" r="1.8"/>
+                    <circle cx="12" cy="19" r="1.8"/>
+                  </svg>
+                </button>
+
+                ${isMenuOpen ? `
+                  <div class="absolute right-2 top-9 z-50 w-36 py-1.5 rounded-2xl border shadow-2xl text-[13px]" style="background-color: var(--bg-card); border-color: var(--border-color); color: var(--text-primary);">
+                    <button
+                      type="button"
+                      onclick="renameProjectPrompt(event, '${p.id}')"
+                      class="w-full px-3.5 py-2 text-left flex items-center gap-2.5 hover:bg-white/[0.08] transition"
+                    >
+                      <span class="text-xs">✏️</span>
+                      <span>Renomear</span>
+                    </button>
+                    <button
+                      type="button"
+                      onclick="confirmDeleteProjectFromSidebar(event, '${p.id}')"
+                      class="w-full px-3.5 py-2 text-left flex items-center gap-2.5 text-red-400 hover:bg-red-500/10 transition"
+                    >
+                      <span class="text-xs">🗑️</span>
+                      <span>Excluir</span>
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
             `;
           }).join('');
         }
       }
 
-      // 2. Renderiza Conversas Recentes com destaque sutil e exclusão rápida
+      // 2. Conversas Recentes com tipografia nítida e legível (13.5px, alto contraste)
       const conversations = (user.conversations || []).filter(c => {
         if (!query) return true;
         if (normalizeText(c.title).includes(query)) return true;
@@ -4435,20 +4531,23 @@ if (window.pdfjsLib) {
       });
 
       if (!conversations.length) {
-        convBox.innerHTML = `<p class="text-[11px] opacity-60 px-2.5 py-2">${query ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa recente.'}</p>`;
+        convBox.innerHTML = `<p class="text-[12.5px] px-3 py-2" style="color: var(--text-secondary);">${query ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa recente.'}</p>`;
         return;
       }
 
       convBox.innerHTML = conversations.map(c => {
         const active = c.id === activeConversationId;
         return `
-          <div class="group flex items-center gap-1 rounded-xl transition ${
-            active ? 'bg-[#10B981]/15 text-[#34D399] font-semibold' : 'hover:bg-white/5'
-          }">
+          <div class="group flex items-center rounded-full transition ${
+            active
+              ? 'bg-[#10B981]/20 text-[#34D399] font-semibold'
+              : 'hover:bg-white/[0.07] font-normal'
+          }" style="${active ? '' : 'color: var(--text-primary);'}">
             <button
               type="button"
               onclick="openConversation('${c.id}')"
-              class="flex-1 min-h-[36px] text-left px-2.5 py-2 text-xs truncate"
+              title="${escapeHtml(c.title || 'Nova conversa')}"
+              class="flex-1 min-h-[38px] text-left pl-3 pr-1 py-2 text-[13.5px] leading-snug tracking-[-0.01em] truncate"
             >
               ${escapeHtml(c.title || 'Nova conversa')}
             </button>
@@ -4457,7 +4556,7 @@ if (window.pdfjsLib) {
               onclick="event.stopPropagation(); deleteConversationById('${c.id}')"
               aria-label="Excluir conversa"
               title="Excluir conversa"
-              class="opacity-0 group-hover:opacity-100 focus:opacity-100 px-2 py-1 text-[11px] opacity-60 hover:text-red-400 transition shrink-0"
+              class="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100 w-7 h-7 mr-1.5 rounded-full flex items-center justify-center text-[11px] hover:text-red-400 hover:bg-white/10 transition shrink-0"
             >✕</button>
           </div>
         `;
@@ -5223,16 +5322,6 @@ if (window.pdfjsLib) {
         speechRecognitionInstance = null;
       }
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    }
-
-    function toggleNexusVoiceLive() {
-      if (isVoiceLiveActive) {
-        stopVoiceLiveSession();
-        return;
-      }
-      isVoiceLiveActive = true;
-      document.getElementById('nexus-voice-overlay')?.classList.remove('hidden');
-      restartVoiceListeningManually();
     }
 
     function restartVoiceListeningManually() {
