@@ -6894,11 +6894,17 @@ if (window.pdfjsLib) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({
-            routines: user.routines,
+                 body: JSON.stringify({
+            routines: user.routines.map(r => ({
+              id: r.id,
+              title: r.title || r.name || 'Hábito',
+              category: r.category || 'Geral',
+              time: r.time || r.startTime || r.hour || r.horario || '08:00',
+              endTime: r.endTime || r.endHour || '',
+              daysOfWeek: Array.isArray(r.daysOfWeek) ? r.daysOfWeek : [1, 2, 3, 4, 5]
+            })),
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Fortaleza'
           })
-        });
 
         const data = await res.json().catch(() => ({}));
 
