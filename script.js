@@ -5153,29 +5153,6 @@ if (window.pdfjsLib) {
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     }
 
-    function startSingleVoiceDictation() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) {
-        showToast('Reconhecimento de voz não suportado neste navegador.', null, 'warning');
-        return;
-      }
-      const rec = new SR();
-      rec.lang = 'pt-BR';
-      rec.interimResults = false;
-      const label = document.getElementById('mic-status-label');
-      if (label) { label.textContent = 'Ouvindo...'; label.classList.remove('hidden'); }
-      rec.onresult = (ev) => {
-        const transcript = ev.results?.[0]?.[0]?.transcript || '';
-        const input = document.getElementById('chat-input');
-        if (input && transcript) {
-          input.value = (input.value ? input.value + ' ' : '') + transcript;
-        }
-      };
-      rec.onend = () => { if (label) label.classList.add('hidden'); };
-      rec.onerror = () => { if (label) label.classList.add('hidden'); };
-      rec.start();
-    }
-
     function toggleNexusVoiceLive() {
       if (isVoiceLiveActive) {
         stopVoiceLiveSession();
