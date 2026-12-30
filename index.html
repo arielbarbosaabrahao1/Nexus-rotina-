@@ -914,15 +914,47 @@
     </aside>
 
     <!-- GAVETA DE HISTÓRICO DE CONVERSAS -->
-    <aside id="chat-history-column" aria-label="Histórico de conversas" class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r p-4 flex-col" style="background-color: var(--bg-sidebar); border-color: var(--border-color);">
-      <div class="flex items-center justify-between mb-3">
-        <span class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-secondary);">Conversas</span>
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="startNewChat(event)" class="min-h-[34px] text-xs font-semibold px-3 py-1.5 rounded-lg bg-violet-100 text-violet-800 hover:bg-violet-200">+ Nova</button>
-          <button type="button" onclick="toggleHistoryColumn(false)" aria-label="Fechar histórico de conversas" data-tooltip="Fechar painel (Esc)" class="min-h-[34px] min-w-[34px] px-2.5 py-1.5 rounded-lg border text-xs font-bold hover:opacity-75" style="border-color: var(--border-color);">✕</button>
+        <aside id="chat-history-column" aria-label="Notebooks e conversas recentes" class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r p-3.5 flex flex-col gap-3" style="background-color: var(--bg-sidebar); border-color: var(--border-color);">
+      <!-- Topo: Busca + Fechar gaveta -->
+      <div class="flex items-center gap-2">
+        <div class="relative flex-1">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs opacity-60 pointer-events-none" aria-hidden="true">🔍</span>
+          <input
+            id="sidebar-search-input"
+            type="search"
+            oninput="renderConversationList()"
+            placeholder="Pesquisar conversas"
+            aria-label="Pesquisar notebooks e conversas"
+            class="w-full min-h-[36px] pl-8 pr-3 py-1.5 rounded-full border text-xs outline-none transition focus:border-[#10B981]"
+            style="background-color: var(--bg-input); border-color: var(--border-color); color: var(--text-primary);"
+          />
+        </div>
+        <button type="button" onclick="toggleHistoryColumn(false)" aria-label="Fechar painel lateral" data-tooltip="Fechar painel (Esc)" class="min-h-[34px] min-w-[34px] rounded-full border text-xs font-bold flex items-center justify-center hover:opacity-75 shrink-0" style="border-color: var(--border-color); color: var(--text-secondary);">✕</button>
+      </div>
+
+      <!-- Área rolável unificada (Notebooks + Recente) -->
+      <div class="flex-1 overflow-y-auto max-h-60 lg:max-h-[calc(100vh-92px)] space-y-4 pr-0.5">
+        <!-- Seção Notebooks -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between px-2.5">
+            <span class="text-[11px] font-semibold tracking-wide" style="color: var(--text-secondary);">Notebooks</span>
+            <button type="button" onclick="switchMainView('projetos')" class="text-[10px] opacity-65 hover:opacity-100 underline" style="color: var(--text-secondary);">Gerenciar</button>
+          </div>
+          <button type="button" onclick="openProjectModal(event)" class="w-full min-h-[36px] px-2.5 py-2 rounded-xl text-xs font-medium flex items-center gap-2.5 text-left transition hover:bg-white/5" style="color: var(--text-primary);">
+            <span class="text-base leading-none font-normal opacity-80">+</span>
+            <span>Adicionar notebook</span>
+          </button>
+          <div id="sidebar-notebooks-list" class="flex flex-col gap-0.5"></div>
+        </div>
+
+        <!-- Seção Recente -->
+        <div class="space-y-1 pt-1 border-t" style="border-color: var(--border-color);">
+          <div class="px-2.5 pt-1">
+            <span class="text-[11px] font-semibold tracking-wide" style="color: var(--text-secondary);">Recente</span>
+          </div>
+          <div id="conversation-list" class="flex flex-col gap-0.5"></div>
         </div>
       </div>
-      <div id="conversation-list" class="flex flex-col gap-1.5 overflow-y-auto max-h-48 lg:max-h-[calc(100vh-120px)]"></div>
     </aside>
 
     <!-- ÁREA PRINCIPAL DINÂMICA -->

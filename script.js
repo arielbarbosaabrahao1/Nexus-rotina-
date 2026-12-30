@@ -2948,27 +2948,30 @@ if (window.pdfjsLib) {
       closeProjectModal();
       renderProjectsView();
       attachProjectToChat(proj.id);
+      renderConversationList();
       showToast(`Projeto "${name}" criado!`, null, 'success');
     }
 
-    function attachProjectToChat(projectId) {
-      const user = getCurrentUser();
-      if (!user) return;
-      const proj = user.projects.find(p => p.id === projectId);
-      if (!proj) return;
-      activeProjectId = projectId;
-      document.getElementById('active-project-banner').classList.remove('hidden');
-      document.getElementById('active-project-name').textContent = proj.name;
-      document.getElementById('active-project-desc').textContent = proj.instructions;
-      closeAllComposerMenus();
-      switchMainView('chat');
-      showToast(`Projeto "${proj.name}" vinculado ao chat.`, null, 'info');
-    }
+       function attachProjectToChat(projectId) {
+  const user = getCurrentUser();
+  if (!user) return;
+  const proj = user.projects.find(p => p.id === projectId);
+  if (!proj) return;
+  activeProjectId = projectId;
+  document.getElementById('active-project-banner').classList.remove('hidden');
+  document.getElementById('active-project-name').textContent = proj.name;
+  document.getElementById('active-project-desc').textContent = proj.instructions;
+  closeAllComposerMenus();
+  switchMainView('chat');
+  renderConversationList();
+  showToast(`Projeto "${proj.name}" vinculado ao chat.`, null, 'info');
+}
 
-    function clearActiveProject() {
-      activeProjectId = null;
-      document.getElementById('active-project-banner').classList.add('hidden');
-    }
+      function clearActiveProject() {
+  activeProjectId = null;
+  document.getElementById('active-project-banner').classList.add('hidden');
+  renderConversationList();
+}
 
     function renderProjectsView() {
       const user = getCurrentUser();
@@ -4372,22 +4375,91 @@ if (window.pdfjsLib) {
       renderActiveConversation();
     }
 
+        function toggleSidebarNotebook(projectId) {
+      if (activeProjectId === projectId) {
+        clearActiveProject();
+        renderConversationList();
+        showToast('Notebook desmarcado (modo livre ativo).', null, 'info');
+      } else {
+        attachProjectToChat(projectId);
+        renderConversationList();
+      }
+    }
+
     function renderConversationList() {
       const user = getCurrentUser();
-      const box = document.getElementById('conversation-list');
-      if (!user || !box) return;
-      if (!user.conversations.length) {
-        box.innerHTML = `<p class="text-xs opacity-65 px-2 py-2">Nenhuma conversa salva ainda.</p>`;
+      const convBox = document.getElementById('conversation-list');
+      const nbBox = document.getElementById('sidebar-notebooks-list');
+      if (!user || !convBox) return;
+
+      const query = normalizeText(document.getElementById('sidebar-search-input')?.value || '').trim();
+
+      // 1. Renderiza Notebooks (Projetos) no estilo Gemini
+      if (nbBox) {
+        const projects = (user.projects || []).filter(p =>
+          !query || normalizeText(p.name).includes(query) || normalizeText(p.instructions).includes(query)
+        );
+
+        if (!projects.length) {
+          nbBox.innerHTML = query
+            ? `<p class="text-[11px] opacity-60 px-2.5 py-1.5">Nenhum notebook encontrado.</p>`
+            : '';
+        } else {
+          nbBox.innerHTML = projects.map(p => {
+            const isSelected = activeProjectId === p.id;
+            return `
+              <button
+                type="button"
+                onclick="toggleSidebarNotebook('${p.id}')"
+                title="${escapeHtml(p.instructions || p.name)}"
+                class="w-full min-h-[36px] px-2.5 py-2 rounded-xl text-xs flex items-center gap-2.5 text-left transition ${
+                  isSelected
+                    ? 'bg-white/10 font-semibold text-white'
+                    : 'hover:bg-white/5 opacity-85 hover:opacity-100'
+                }"
+              >
+                <span class="shrink-0 opacity-80" aria-hidden="true">📓</span>
+                <span class="truncate flex-1">${escapeHtml(p.name)}</span>
+                ${isSelected ? '<span class="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0"></span>' : ''}
+              </button>
+            `;
+          }).join('');
+        }
+      }
+
+      // 2. Renderiza Conversas Recentes com destaque sutil e exclusão rápida
+      const conversations = (user.conversations || []).filter(c => {
+        if (!query) return true;
+        if (normalizeText(c.title).includes(query)) return true;
+        return (c.messages || []).some(m => normalizeText(m.content).includes(query));
+      });
+
+      if (!conversations.length) {
+        convBox.innerHTML = `<p class="text-[11px] opacity-60 px-2.5 py-2">${query ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa recente.'}</p>`;
         return;
       }
-      box.innerHTML = user.conversations.map(c => {
+
+      convBox.innerHTML = conversations.map(c => {
         const active = c.id === activeConversationId;
         return `
-          <button type="button" onclick="openConversation('${c.id}')" class="w-full min-h-[36px] text-left px-3 py-2 rounded-xl text-xs font-medium truncate transition ${
-            active ? 'bg-violet-600/15 text-violet-700 font-semibold' : 'hover:opacity-80'
+          <div class="group flex items-center gap-1 rounded-xl transition ${
+            active ? 'bg-[#10B981]/15 text-[#34D399] font-semibold' : 'hover:bg-white/5'
           }">
-            ${escapeHtml(c.title || 'Nova conversa')}
-          </button>
+            <button
+              type="button"
+              onclick="openConversation('${c.id}')"
+              class="flex-1 min-h-[36px] text-left px-2.5 py-2 text-xs truncate"
+            >
+              ${escapeHtml(c.title || 'Nova conversa')}
+            </button>
+            <button
+              type="button"
+              onclick="event.stopPropagation(); deleteConversationById('${c.id}')"
+              aria-label="Excluir conversa"
+              title="Excluir conversa"
+              class="opacity-0 group-hover:opacity-100 focus:opacity-100 px-2 py-1 text-[11px] opacity-60 hover:text-red-400 transition shrink-0"
+            >✕</button>
+          </div>
         `;
       }).join('');
     }
