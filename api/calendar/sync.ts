@@ -12,19 +12,29 @@ function parseCookies(cookieHeader?: string): Record<string, string> {
 
 const ICS_DAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
-function getNextValidDateStr(daysOfWeek: number[]): string {
-  const now = new Date();
+function getNextValidDateStr(daysOfWeek: number[], timeZone: string): string {
+  // Obtém a data atual exata no fuso horário do usuário (ex: America/Fortaleza)
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  });
+  const localTodayStr = formatter.format(new Date()); // YYYY-MM-DD
+  const [y, m, d] = localTodayStr.split('-').map(Number);
+  const baseDate = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+
   for (let i = 0; i < 7; i++) {
-    const d = new Date(now);
-    d.setDate(now.getDate() + i);
-    if (daysOfWeek.includes(d.getDay())) {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
+    const candidate = new Date(baseDate);
+    candidate.setUTCDate(baseDate.getUTCDate() + i);
+    if (daysOfWeek.includes(candidate.getUTCDay())) {
+      const cy = candidate.getUTCFullYear();
+      const cm = String(candidate.getUTCMonth() + 1).padStart(2, '0');
+      const cd = String(candidate.getUTCDate()).padStart(2, '0');
+      return `${cy}-${cm}-${cd}`;
     }
   }
-  return now.toISOString().slice(0, 10);
+  return localTodayStr;
 }
 
 function addMinutesToTime(timeStr: string, addMins: number): string {
@@ -68,7 +78,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       ? r.daysOfWeek.filter((d: unknown) => typeof d === 'number' && d >= 0 && d <= 6)
       : [1, 2, 3, 4, 5];
 
-    const startDate = getNextValidDateStr(days);
+    const startDate = getNextValidDateStr(days, timeZone);
     const startTime = /^\d{2}:\d{2}$/.test(String(r.time)) ? String(r.time) : '08:00';
     const endTime = /^\d{2}:\d{2}$/.test(String(r.endTime)) ? String(r.endTime) : addMinutesToTime(startTime, 45);
     const byDay = days.map((d: number) => ICS_DAYS[d]).join(',');
@@ -80,14 +90,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         dateTime: `${startDate}T${startTime}:00`,
         timeZone
       },
-      end: {
+            end: {
         dateTime: `${startDate}T${endTime}:00`,
         timeZone
       },
       recurrence: [`RRULE:FREQ=WEEKLY;BYDAY=${byDay}`],
       reminders: {
         useDefault: false,
-        overrides: [{ method: 'popup', minutes: 10 }]
+        overrides: [
+          { method: 'popup', minutes: 5 },
+          { method: 'popup', minutes: 1 }
+        ]
       }
     };
 
