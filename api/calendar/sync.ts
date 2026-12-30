@@ -90,7 +90,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const endTime = endMatch
       ? `${endMatch[1].padStart(2, '0')}:${endMatch[2]}`
       : addMinutesToTime(startTime, 45);
-      
+
     const byDay = days.map((d: number) => ICS_DAYS[d]).join(',');
 
     const eventBody = {
@@ -114,7 +114,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     };
 
-        const eventId = `nexus${String(r.id).replace(/[^a-z0-9]/gi, '').toLowerCase()}`.slice(0, 40);
+        const cleanId = String(r.id || '')
+   .toLowerCase()
+   .replace(/[^a-v0-9]/g, '');
+ const eventId = (`ncal${cleanId}`.padEnd(10, '0')).slice(0, 40);
+
     const baseCalendarUrl = 'https://' + ['www', 'googleapis', 'com'].join('.') + '/calendar/v3/calendars/primary/events';
 
     // Tenta atualizar (PUT) se o evento já existe; se não existir (404), cria (POST)
