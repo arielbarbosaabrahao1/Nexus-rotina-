@@ -5357,9 +5357,18 @@ if (window.pdfjsLib) {
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     }
 
-    // =========================================================================
+        // =========================================================================
     // 15. PAINEL DE CONFIGURAÇÕES COMPLETO (CONTA, GEMINI, ACESSIBILIDADE, LGPD)
     // =========================================================================
+    const SETTINGS_NAV_ITEMS = [
+      { key: 'conta', label: 'Minha conta & LGPD', icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>` },
+      { key: 'ia', label: 'Agente Gemini & Convite', icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>` },
+      { key: 'acessibilidade', label: 'Acessibilidade', icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><path d="m5 9 7 1 7-1"/><path d="m9 21 3-7 3 7"/><path d="M12 10v4"/></svg>` },
+      { key: 'ajuda', label: 'Ajuda e dicionário', icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>` },
+      { key: 'privacidade', label: 'Privacidade e preferências', icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>` },
+      { key: 'lgpd', label: 'LGPD e termos', icon: `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/></svg>` }
+    ];
+
     function openSettings(tab = 'conta', ev = null) {
       switchSettingsTab(tab);
       openAnimatedModal('settings-modal', ev);
@@ -5369,12 +5378,55 @@ if (window.pdfjsLib) {
       closeAnimatedModal('settings-modal');
     }
 
+    function editCurrentUserNamePrompt() {
+      const user = getCurrentUser();
+      if (!user) return;
+      const newName = prompt('Como você gostaria de ser chamado no Nexus?', user.name);
+      if (newName === null) return;
+      const trimmed = newName.trim().slice(0, 80);
+      if (!trimmed) {
+        showToast('O nome não pode ficar vazio.', null, 'warning');
+        return;
+      }
+      user.name = trimmed;
+      saveCurrentUser(user);
+
+      const initial = trimmed.charAt(0).toUpperCase();
+      const sbInitial = document.getElementById('sidebar-avatar-initial');
+      const mobInitial = document.getElementById('mobile-header-avatar');
+      const sbName = document.getElementById('sidebar-user-name');
+      const heroName = document.getElementById('hero-user-name');
+      if (sbInitial) sbInitial.textContent = initial;
+      if (mobInitial) mobInitial.textContent = initial;
+      if (sbName) sbName.textContent = trimmed;
+      if (heroName) heroName.textContent = trimmed.split(' ')[0];
+
+      switchSettingsTab('conta');
+      showToast('Nome de exibição atualizado!', null, 'success');
+    }
+
     function switchSettingsTab(tab) {
       document.querySelectorAll('.settings-nav-btn').forEach(btn => {
-        const active = btn.dataset.stab === tab;
+        const key = btn.dataset.stab;
+        const active = key === tab;
+        const meta = SETTINGS_NAV_ITEMS.find(i => i.key === key);
         btn.classList.toggle('active', active);
-        btn.style.backgroundColor = '';
-        btn.style.fontWeight = active ? '700' : '500';
+
+        if (meta) {
+          btn.innerHTML = `<span class="flex items-center gap-2.5">${meta.icon}<span>${meta.label}</span></span>`;
+        }
+
+        if (active) {
+          btn.style.backgroundColor = 'rgba(16, 185, 129, 0.14)';
+          btn.style.color = '#34D399';
+          btn.style.border = '1px solid rgba(16, 185, 129, 0.35)';
+          btn.style.fontWeight = '600';
+        } else {
+          btn.style.backgroundColor = 'transparent';
+          btn.style.color = '#94A3B8';
+          btn.style.border = '1px solid transparent';
+          btn.style.fontWeight = '500';
+        }
       });
 
       const area = document.getElementById('settings-content-area');
@@ -5382,68 +5434,185 @@ if (window.pdfjsLib) {
       if (!area) return;
 
       if (tab === 'conta') {
+        const initial = (user?.name || 'U').charAt(0).toUpperCase();
+        const habitsCount = String((user?.routines || []).length).padStart(2, '0');
+        const convsCount = String((user?.conversations || []).length).padStart(2, '0');
+        const projectsCount = String((user?.projects || []).length).padStart(2, '0');
+
         area.innerHTML = `
-          <div class="space-y-5 text-xs">
+          <div class="space-y-6 text-xs text-[#F8FAFC]">
+            <!-- Cabeçalho -->
             <div>
-              <h3 class="font-editorial text-2xl font-semibold">Minha conta & LGPD</h3>
-              <p class="opacity-75 mt-0.5">Gerencie seus dados locais, backup criptografado e exclusão de conta.</p>
+              <h3 class="font-editorial text-2xl font-bold text-[#F8FAFC]">Minha conta & LGPD</h3>
+              <p class="text-[#94A3B8] mt-1">Gerencie suas informações e os dados da sua conta.</p>
             </div>
+
             ${user ? `
-              <div class="settings-card p-5 rounded-2xl border bg-white space-y-2" style="border-color: #DFDBD2;">
-                <p><strong>Nome:</strong> ${escapeHtml(user.name)}</p>
-                <p><strong>E-mail:</strong> ${escapeHtml(user.email)}</p>
-                <p><strong>Hábitos ativos:</strong> ${user.routines.length} • <strong>Conversas:</strong> ${user.conversations.length}</p>
+              <!-- Linha 1: Cards Perfil + Resumo da Conta -->
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Card Perfil -->
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 flex flex-col justify-between gap-4">
+                  <div class="space-y-4">
+                    <div class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                      <svg class="w-3.5 h-3.5 text-[#34D399]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                      <span>Perfil</span>
+                    </div>
+
+                    <div class="flex items-center gap-3.5">
+                      <div class="w-11 h-11 rounded-full bg-[#10B981] text-[#0F1115] font-extrabold text-base flex items-center justify-center shrink-0 shadow-sm">
+                        ${escapeHtml(initial)}
+                      </div>
+                      <div class="min-w-0">
+                        <p class="text-sm font-bold text-[#F8FAFC] truncate">${escapeHtml(user.name)}</p>
+                        <p class="text-[11px] text-[#94A3B8] truncate">${escapeHtml(user.email)}</p>
+                        <span class="inline-block mt-1.5 px-2 py-0.5 rounded-md bg-[#10B981]/15 border border-[#10B981]/30 text-[10px] font-semibold text-[#34D399]">
+                          Conta ativa
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <button type="button" onclick="editCurrentUserNamePrompt()" class="min-h-[34px] px-3.5 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+                      Editar perfil
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Card Resumo da Conta -->
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 flex flex-col justify-between gap-3">
+                  <div class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">
+                    <svg class="w-3.5 h-3.5 text-[#34D399]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="12" y2="18"/></svg>
+                    <span>Resumo da Conta</span>
+                  </div>
+
+                  <div class="divide-y divide-[#2A2F3A]">
+                    <div class="py-2.5 flex items-center justify-between">
+                      <span class="flex items-center gap-2 text-[#94A3B8]">
+                        <span class="text-[#34D399]">✓</span>
+                        <span>Hábitos ativos:</span>
+                      </span>
+                      <span class="font-mono text-sm font-bold text-[#F8FAFC]">${habitsCount}</span>
+                    </div>
+
+                    <div class="py-2.5 flex items-center justify-between">
+                      <span class="flex items-center gap-2 text-[#94A3B8]">
+                        <span class="text-[#94A3B8]">💬</span>
+                        <span>Conversas:</span>
+                      </span>
+                      <span class="font-mono text-sm font-bold text-[#F8FAFC]">${convsCount}</span>
+                    </div>
+
+                    <div class="pt-2.5 flex items-center justify-between">
+                      <span class="flex items-center gap-2 text-[#94A3B8]">
+                        <span class="text-[#94A3B8]">📁</span>
+                        <span>Projetos:</span>
+                      </span>
+                      <span class="font-mono text-sm font-bold text-[#F8FAFC]">${projectsCount}</span>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="exportUserBackupJSON()" class="min-h-[38px] px-4 py-2 rounded-xl bg-violet-700 text-white font-semibold">Exportar Backup (.json)</button>
-                <label class="min-h-[38px] px-4 py-2 rounded-xl border font-semibold cursor-pointer inline-flex items-center" style="border-color: #CFCBC0;">
-                  Importar Backup (.json)
-                  <input type="file" accept=".json,application/json" onchange="prepareImportBackupFile(event)" class="hidden" />
-                </label>
-                <button type="button" onclick="handleLogout()" class="min-h-[38px] px-4 py-2 rounded-xl border font-semibold" style="border-color: #CFCBC0;">Sair da conta</button>
-                <button type="button" onclick="openDeleteAccountModal(event)" class="min-h-[38px] px-4 py-2 rounded-xl bg-red-600 text-white font-semibold">Excluir conta (LGPD Art. 18)</button>
+
+              <!-- Linha 2: Gerenciamento de Dados -->
+              <div class="space-y-3">
+                <div>
+                  <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Gerenciamento de Dados</h4>
+                  <p class="text-[11px] text-[#64748B] mt-0.5">Seus dados, sob seu controle.</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 flex flex-col justify-between gap-4">
+                    <div class="space-y-1">
+                      <p class="text-sm font-bold text-[#F8FAFC]">Exportar backup (.json)</p>
+                      <p class="text-[11px] text-[#94A3B8] leading-relaxed">Baixe uma cópia local dos seus hábitos, conversas e configurações.</p>
+                    </div>
+                    <button type="button" onclick="exportUserBackupJSON()" class="w-full min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] text-xs font-bold transition shadow-sm">
+                      Exportar backup
+                    </button>
+                  </div>
+
+                  <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 flex flex-col justify-between gap-4">
+                    <div class="space-y-1">
+                      <p class="text-sm font-bold text-[#F8FAFC]">Importar backup (.json)</p>
+                      <p class="text-[11px] text-[#94A3B8] leading-relaxed">Restaure dados de um arquivo anterior. Substitui registros atuais.</p>
+                    </div>
+                    <label class="w-full min-h-[38px] px-4 py-2 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-[#F8FAFC] text-xs font-semibold cursor-pointer inline-flex items-center justify-center transition">
+                      Importar backup
+                      <input type="file" accept=".json,application/json" onchange="prepareImportBackupFile(event)" class="hidden" />
+                    </label>
+                  </div>
+                </div>
               </div>
-            ` : `<p class="opacity-75">Faça login para visualizar os detalhes da sua conta.</p>`}
+
+              <!-- Linha 3: Segurança e Conta -->
+              <div class="space-y-2.5">
+                <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Segurança e Conta</h4>
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-bold text-[#F8FAFC]">Sair da conta</p>
+                    <p class="text-[11px] text-[#94A3B8] mt-0.5">Encerra sua sessão atual neste navegador.</p>
+                  </div>
+                  <button type="button" onclick="handleLogout()" class="min-h-[36px] px-4 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#3A4150] text-xs font-semibold text-[#F8FAFC] transition shrink-0">
+                    Sair da conta
+                  </button>
+                </div>
+              </div>
+
+              <!-- Linha 4: Zona de Perigo -->
+              <div class="space-y-2.5">
+                <h4 class="text-[11px] font-bold uppercase tracking-wider text-red-400">Zona de Perigo</h4>
+                <div class="rounded-2xl border border-red-500/35 bg-red-950/15 p-4 sm:px-5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p class="text-sm font-bold text-red-400">Excluir permanentemente minha conta</p>
+                    <p class="text-[11px] text-[#94A3B8] mt-0.5">Remove todos os dados locais e encerra o acesso de forma irreversível (LGPD Art. 18).</p>
+                  </div>
+                  <button type="button" onclick="openDeleteAccountModal(event)" class="min-h-[36px] px-4 py-1.5 rounded-xl bg-red-900/60 hover:bg-red-700 border border-red-500/40 text-xs font-bold text-red-100 transition shrink-0">
+                    Excluir conta
+                  </button>
+                </div>
+              </div>
+            ` : `<p class="text-[#94A3B8]">Faça login para visualizar os detalhes da sua conta.</p>`}
           </div>
         `;
       } else if (tab === 'ia') {
         area.innerHTML = `
           <form onsubmit="saveGeminiSettingsForm(event)" class="space-y-5 text-xs">
             <div>
-              <h3 class="font-editorial text-2xl font-semibold">Agente Gemini & Código de Convite</h3>
+              <h3 class="font-editorial text-2xl font-bold">Agente Gemini & Código de Convite</h3>
               <p class="opacity-75 mt-0.5">Configure a rota do servidor seguro para Google Gemini Function Calling.</p>
             </div>
-            <div class="settings-card p-5 rounded-2xl border bg-white space-y-3" style="border-color: #DFDBD2;">
+            <div class="settings-card p-5 rounded-2xl border space-y-3" style="background-color: var(--bg-input); border-color: var(--border-color);">
               <div>
                 <label class="font-semibold block mb-1" for="cfg-endpoint">Endpoint da API</label>
-                <input id="cfg-endpoint" type="text" value="${escapeHtml(backendConfig.chatEndpoint)}" class="w-full p-2.5 rounded-xl border bg-zinc-50" style="border-color: #CFCBC0;" />
+                <input id="cfg-endpoint" type="text" value="${escapeHtml(backendConfig.chatEndpoint)}" class="w-full p-2.5 rounded-xl border" style="background-color: var(--bg-card); border-color: var(--border-color); color: var(--text-primary);" />
               </div>
               <div>
                 <label class="font-semibold block mb-1" for="cfg-invite">Código de Convite (opcional)</label>
-                <input id="cfg-invite" type="password" value="${escapeHtml(backendConfig.inviteCode)}" placeholder="Deixe vazio se público" class="w-full p-2.5 rounded-xl border bg-zinc-50" style="border-color: #CFCBC0;" />
+                <input id="cfg-invite" type="password" value="${escapeHtml(backendConfig.inviteCode)}" placeholder="Deixe vazio se público" class="w-full p-2.5 rounded-xl border" style="background-color: var(--bg-card); border-color: var(--border-color); color: var(--text-primary);" />
               </div>
               <div>
                 <label class="font-semibold block mb-1" for="cfg-model">Modelo Gemini</label>
-                <select id="cfg-model" class="w-full p-2.5 rounded-xl border bg-zinc-50" style="border-color: #CFCBC0;">
+                <select id="cfg-model" class="w-full p-2.5 rounded-xl border" style="background-color: var(--bg-card); border-color: var(--border-color); color: var(--text-primary);">
                   <option value="gemini-2.5-flash" ${backendConfig.model === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash (Rápido & Recomendado)</option>
                   <option value="gemini-2.5-pro" ${backendConfig.model === 'gemini-2.5-pro' ? 'selected' : ''}>gemini-2.5-pro (Raciocínio Profundo)</option>
                 </select>
               </div>
-              <button type="submit" class="primary-action-btn min-h-[38px] px-5 py-2 rounded-xl bg-violet-700 text-white font-semibold">Salvar configurações</button>
+              <button type="submit" class="primary-action-btn min-h-[38px] px-5 py-2 rounded-xl bg-[#10B981] text-[#0F1115] font-bold">Salvar configurações</button>
             </div>
           </form>
         `;
-            } else if (tab === 'acessibilidade') {
+      } else if (tab === 'acessibilidade') {
         area.innerHTML = `
           <div class="space-y-5 text-xs">
             <div>
-              <h3 class="font-editorial text-2xl font-semibold">Acessibilidade Inclusiva</h3>
+              <h3 class="font-editorial text-2xl font-bold">Acessibilidade Inclusiva</h3>
               <p class="opacity-75 mt-0.5">Personalize conforto visual, leitura, voz e suporte em Libras.</p>
             </div>
-            <div class="settings-card p-5 rounded-2xl border bg-white space-y-4" style="border-color: #DFDBD2;">
+            <div class="settings-card p-5 rounded-2xl border space-y-4" style="background-color: var(--bg-input); border-color: var(--border-color);">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="font-semibold">Paleta de cores</span>
-                <select onchange="prefs.palette=this.value; prefs.highContrast=false; savePrefs();" class="p-2 rounded-xl border bg-zinc-50" style="border-color: #CFCBC0;">
+                <select onchange="prefs.palette=this.value; prefs.highContrast=false; savePrefs();" class="p-2 rounded-xl border" style="background-color: var(--bg-card); border-color: var(--border-color); color: var(--text-primary);">
                   <option value="padrao" ${prefs.palette==='padrao'?'selected':''}>Padrão Claro</option>
                   <option value="escuro" ${prefs.palette==='escuro'?'selected':''}>Modo Escuro</option>
                   <option value="suave" ${prefs.palette==='suave'?'selected':''}>Verde Suave</option>
@@ -5465,24 +5634,23 @@ if (window.pdfjsLib) {
             </div>
           </div>
         `;
-
       } else if (tab === 'ajuda') {
         area.innerHTML = `
           <div class="space-y-4 text-xs">
-            <h3 class="font-editorial text-2xl font-semibold">Ajuda e Dicionário</h3>
-            <div class="settings-card p-5 rounded-2xl border bg-white space-y-2.5" style="border-color: #DFDBD2;">
+            <h3 class="font-editorial text-2xl font-bold">Ajuda e Dicionário</h3>
+            <div class="settings-card p-5 rounded-2xl border space-y-2.5" style="background-color: var(--bg-input); border-color: var(--border-color);">
               <p><strong>Function Calling:</strong> Permite que o Google Gemini proponha ações reais na sua rotina com sua aprovação explícita.</p>
               <p><strong>Streak (Sequência):</strong> Quantidade de dias consecutivos com pelo menos 1 hábito concluído.</p>
               <p><strong>Modo Dia Difícil:</strong> Reduz o checklist do dia para apenas 2 tarefas essenciais em períodos de sobrecarga.</p>
-              <button type="button" onclick="closeSettings(); openTutorial();" class="mt-2 min-h-[38px] px-4 py-2 rounded-xl bg-violet-700 text-white font-semibold">Rever Tutorial Interativo</button>
+              <button type="button" onclick="closeSettings(); openTutorial();" class="mt-2 min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] text-[#0F1115] font-bold">Rever Tutorial Interativo</button>
             </div>
           </div>
         `;
-            } else if (tab === 'privacidade') {
+      } else if (tab === 'privacidade') {
         area.innerHTML = `
           <div class="space-y-4 text-xs leading-relaxed">
-            <h3 class="font-editorial text-2xl font-semibold">Privacidade e Preferências</h3>
-            <div class="settings-card p-5 rounded-2xl border bg-white space-y-2" style="border-color: #DFDBD2;">
+            <h3 class="font-editorial text-2xl font-bold">Privacidade e Preferências</h3>
+            <div class="settings-card p-5 rounded-2xl border space-y-2" style="background-color: var(--bg-input); border-color: var(--border-color);">
               <p>O Nexus armazena suas preferências de acessibilidade, hábitos e histórico localmente no seu navegador (LocalStorage) e não vende nem compartilha seus dados com anunciantes.</p>
               <p>Quando você utiliza o chat com o servidor ativo, apenas o contexto mínimo da mensagem é enviado para gerar a resposta.</p>
               <button type="button" onclick="closeSettings(); openPrivacyPolicyModal();" class="mt-2 min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] text-[#0F1115] font-bold">Ler Política de Privacidade Completa</button>
@@ -5492,8 +5660,8 @@ if (window.pdfjsLib) {
       } else {
         area.innerHTML = `
           <div class="space-y-4 text-xs leading-relaxed">
-            <h3 class="font-editorial text-2xl font-semibold">LGPD e Termos de Uso</h3>
-            <div class="settings-card p-5 rounded-2xl border bg-white space-y-2" style="border-color: #DFDBD2;">
+            <h3 class="font-editorial text-2xl font-bold">LGPD e Termos de Uso</h3>
+            <div class="settings-card p-5 rounded-2xl border space-y-2" style="background-color: var(--bg-input); border-color: var(--border-color);">
               <p><strong>Art. 11 (Dados Sensíveis):</strong> Informações de treino e nutrição são processadas exclusivamente mediante consentimento explícito e para fins educativos.</p>
               <p><strong>Art. 18 (Direitos do Titular):</strong> Você pode exportar um backup completo ou excluir definitivamente sua conta na aba "Minha conta & LGPD".</p>
             </div>
@@ -5512,7 +5680,7 @@ if (window.pdfjsLib) {
       showToast('Configurações do Agente Gemini salvas!', null, 'success');
     }
 
-        function toggleAutoTtsPreference(enabled) {
+    function toggleAutoTtsPreference(enabled) {
       prefs.ttsEnabled = Boolean(enabled);
       savePrefs();
       if (!('speechSynthesis' in window)) {
