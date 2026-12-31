@@ -5884,15 +5884,262 @@ if (window.pdfjsLib) {
           </div>
         `;
         inicializarAjudaEDicionario();
-      } else if (tab === 'privacidade') {
+           } else if (tab === 'privacidade') {
+        const isServerAuth = Boolean(serverAuthenticatedUser);
+        const allowOptionalCookies = prefs.cookieConsent !== 'essential';
+        const hasCustomAcc = Boolean(
+          prefs.highContrast ||
+          prefs.dyslexiaFont ||
+          prefs.readingRuler ||
+          prefs.readingMask ||
+          prefs.calmMode ||
+          prefs.ttsEnabled ||
+          prefs.screenReaderAssist ||
+          prefs.vlibrasEnabled ||
+          prefs.fontScale !== 1
+        );
+
+        const renderPrivacySwitch = (id, label, checked, onClickCode) => `
+          <div class="py-2.5 flex items-center justify-between gap-3">
+            <label for="${id}" class="text-[11px] font-medium text-[#F8FAFC] cursor-pointer leading-snug">${label}</label>
+            <button
+              id="${id}"
+              type="button"
+              role="switch"
+              aria-checked="${checked}"
+              aria-label="${label}"
+              onclick="${onClickCode}"
+              class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-[#10B981] ${
+                checked ? 'bg-[#10B981]' : 'bg-[#2A2F3A] hover:bg-[#343B49]'
+              }"
+            >
+              <span
+                aria-hidden="true"
+                class="pointer-events-none inline-block h-4 w-4 transform rounded-full shadow transition duration-200 ${
+                  checked ? 'translate-x-4 bg-white' : 'translate-x-0 bg-[#CBD5E1]'
+                }"
+              ></span>
+            </button>
+          </div>
+        `;
 
         area.innerHTML = `
-          <div class="space-y-4 text-xs leading-relaxed">
-            <h3 class="font-editorial text-2xl font-bold">Privacidade e Preferências</h3>
-            <div class="settings-card p-5 rounded-2xl border space-y-2" style="background-color: var(--bg-input); border-color: var(--border-color);">
-              <p>O Nexus armazena suas preferências de acessibilidade, hábitos e histórico localmente no seu navegador (LocalStorage) e não vende nem compartilha seus dados com anunciantes.</p>
-              <p>Quando você utiliza o chat com o servidor ativo, apenas o contexto mínimo da mensagem é enviado para gerar a resposta.</p>
-              <button type="button" onclick="closeSettings(); openPrivacyPolicyModal();" class="mt-2 min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] text-[#0F1115] font-bold">Ler Política de Privacidade Completa</button>
+          <div class="space-y-6 text-xs text-[#F8FAFC]">
+            <!-- Cabeçalho -->
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h3 class="font-editorial text-2xl font-bold text-[#F8FAFC]">Privacidade e Preferências</h3>
+                <p class="text-[#94A3B8] mt-1">Entenda quais dados o Nexus utiliza, onde são armazenados e exerça seus direitos LGPD.</p>
+              </div>
+              <button
+                type="button"
+                onclick="closeSettings(); openPrivacyPolicyModal();"
+                class="inline-flex items-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition"
+              >
+                ${getLucideSvg('file-text')}
+                <span>Política Completa</span>
+              </button>
+            </div>
+
+            <!-- SEÇÃO 1: Visão Geral da Proteção -->
+            <div class="space-y-2.5">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Visão Geral da Proteção</h4>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="h-2 w-2 rounded-full bg-[#10B981]"></span>
+                    <span class="text-[11px] font-bold text-[#F8FAFC]">Sessão autenticada</span>
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8] pl-4">${isServerAuth ? 'Protegida (HttpOnly + CSRF)' : 'Local (PBKDF2 600k)'}</p>
+                </div>
+
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="h-2 w-2 rounded-full bg-[#10B981]"></span>
+                    <span class="text-[11px] font-bold text-[#F8FAFC]">Armazenamento</span>
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8] pl-4">${isServerAuth ? 'Neon PostgreSQL + Local' : 'LocalStorage (Navegador)'}</p>
+                </div>
+
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="h-2 w-2 rounded-full bg-[#10B981]"></span>
+                    <span class="text-[11px] font-bold text-[#F8FAFC]">Publicidade</span>
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8] pl-4">Não utilizada</p>
+                </div>
+
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2">
+                    <span class="h-2 w-2 rounded-full bg-[#10B981]"></span>
+                    <span class="text-[11px] font-bold text-[#F8FAFC]">Governança IA</span>
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8] pl-4">Autorização explícita</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- SEÇÃO 2: Categorias de Dados & Armazenamento -->
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between">
+                <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Categorias de Dados & Armazenamento</h4>
+                <span class="text-[10px] text-[#64748B]">Clique em "Ver detalhes" para inspecionar</span>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <!-- Card Conta -->
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex items-start gap-3.5">
+                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+                    ${getLucideSvg('user-check')}
+                  </div>
+                  <div class="space-y-1 min-w-0 flex-1">
+                    <h5 class="text-sm font-bold text-[#F8FAFC]">Conta & Autenticação</h5>
+                    <p class="text-[11px] text-[#94A3B8] leading-relaxed">Nome, e-mail e sessão criptografada (Servidor Neon / Local).</p>
+                    <button type="button" onclick="mostrarDetalhesCategoriaPrivacidade('conta')" class="pt-0.5 text-[11px] font-semibold text-[#34D399] hover:underline">
+                      Ver detalhes
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Card Rotina -->
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex items-start gap-3.5">
+                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+                    ${getLucideSvg('calendar-check')}
+                  </div>
+                  <div class="space-y-1 min-w-0 flex-1">
+                    <h5 class="text-sm font-bold text-[#F8FAFC]">Rotina & Produtividade</h5>
+                    <p class="text-[11px] text-[#94A3B8] leading-relaxed">Hábitos, tarefas, projetos e conversas (Servidor + Local).</p>
+                    <button type="button" onclick="mostrarDetalhesCategoriaPrivacidade('rotina')" class="pt-0.5 text-[11px] font-semibold text-[#34D399] hover:underline">
+                      Ver detalhes
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Card Financeiro -->
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex items-start gap-3.5">
+                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+                    ${getLucideSvg('credit-card')}
+                  </div>
+                  <div class="space-y-1 min-w-0 flex-1">
+                    <h5 class="text-sm font-bold text-[#F8FAFC]">Financeiro</h5>
+                    <p class="text-[11px] text-[#94A3B8] leading-relaxed">Lançamentos e limites restritos à sua conta (Armazenamento Local).</p>
+                    <button type="button" onclick="mostrarDetalhesCategoriaPrivacidade('financeiro')" class="pt-0.5 text-[11px] font-semibold text-[#34D399] hover:underline">
+                      Ver detalhes
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Card Saúde -->
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex items-start gap-3.5">
+                  <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+                    ${getLucideSvg('heart-pulse')}
+                  </div>
+                  <div class="space-y-1 min-w-0 flex-1">
+                    <h5 class="text-sm font-bold text-[#F8FAFC]">Saúde & Bem-estar</h5>
+                    <p class="text-[11px] text-[#94A3B8] leading-relaxed">Alérgenos e dores sob consentimento específico (LGPD Art. 11).</p>
+                    <button type="button" onclick="mostrarDetalhesCategoriaPrivacidade('saude')" class="pt-0.5 text-[11px] font-semibold text-[#34D399] hover:underline">
+                      Ver detalhes
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Painel expansível com detalhes reais da categoria selecionada -->
+              <div id="privacy-category-detail-box" class="hidden rounded-2xl border border-[#10B981]/40 bg-[#14171D] p-4 space-y-2"></div>
+            </div>
+
+            <!-- SEÇÃO 3: Integrações & Cookies -->
+            <div class="space-y-2.5">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Integrações & Armazenamento Local</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <!-- Agente Gemini & Documentos -->
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 space-y-3">
+                  <div class="flex items-center gap-2.5">
+                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+                      ${getLucideSvg('message-square-text')}
+                    </div>
+                    <h5 class="text-sm font-bold text-[#F8FAFC]">Agente Gemini & Documentos</h5>
+                  </div>
+                  <ul class="space-y-1.5 text-[11px] text-[#94A3B8] leading-relaxed">
+                    <li>• Apenas o contexto mínimo da conversa é enviado ao servidor para gerar respostas.</li>
+                    <li>• Arquivos PDF, DOCX e TXT têm o texto extraído localmente no seu navegador antes do envio.</li>
+                    <li>• Alterações na rotina exigem sua autorização explícita no cartão de confirmação.</li>
+                  </ul>
+                </div>
+
+                <!-- Cookies & Armazenamento Local -->
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 space-y-2">
+                  <div class="flex items-center gap-2.5 mb-1">
+                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+                      ${getLucideSvg('database')}
+                    </div>
+                    <h5 class="text-sm font-bold text-[#F8FAFC]">Cookies & Preferências</h5>
+                  </div>
+
+                  <div class="divide-y divide-[#2A2F3A]">
+                    <div class="py-2.5 flex items-center justify-between gap-2">
+                      <span class="text-[11px] font-medium text-[#F8FAFC]">Cookies essenciais (Sessão & CSRF)</span>
+                      <span class="rounded-md bg-[#172B27] px-2 py-0.5 text-[10px] font-semibold text-[#34D399] shrink-0">Sempre ativo</span>
+                    </div>
+
+                    ${renderPrivacySwitch(
+                      'priv-sw-optional',
+                      'Preferências de interface e tema',
+                      allowOptionalCookies,
+                      "alternarPreferenciaCookiePrivacidade()"
+                    )}
+
+                    ${renderPrivacySwitch(
+                      'priv-sw-acc',
+                      'Preferências de acessibilidade',
+                      hasCustomAcc,
+                      "alternarAcessibilidadeRapidaPrivacidade()"
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SEÇÃO 4: Seus Direitos LGPD (Art. 18) -->
+            <div class="space-y-2.5">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Seus Direitos LGPD (Art. 18)</h4>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <button
+                  type="button"
+                  onclick="switchSettingsTab('conta')"
+                  class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-3.5 flex flex-col items-center justify-center gap-2 text-center transition"
+                >
+                  ${getLucideSvg('eye')}
+                  <span class="text-xs font-semibold text-[#F8FAFC]">Acessar dados</span>
+                </button>
+
+                <button
+                  type="button"
+                  onclick="exportUserBackupJSON()"
+                  class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-3.5 flex flex-col items-center justify-center gap-2 text-center transition"
+                >
+                  ${getLucideSvg('download')}
+                  <span class="text-xs font-semibold text-[#F8FAFC]">Exportar JSON</span>
+                </button>
+
+                <button
+                  type="button"
+                  onclick="switchSettingsTab('conta'); setTimeout(() => editCurrentUserNamePrompt(), 120);"
+                  class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-3.5 flex flex-col items-center justify-center gap-2 text-center transition"
+                >
+                  ${getLucideSvg('pencil')}
+                  <span class="text-xs font-semibold text-[#F8FAFC]">Corrigir dados</span>
+                </button>
+
+                <button
+                  type="button"
+                  onclick="openDeleteAccountModal(event)"
+                  class="rounded-2xl border border-red-500/30 bg-red-950/15 hover:border-red-500 p-3.5 flex flex-col items-center justify-center gap-2 text-center transition"
+                >
+                  ${getLucideSvg('trash-2')}
+                  <span class="text-xs font-semibold text-red-300">Excluir conta</span>
+                </button>
+              </div>
             </div>
           </div>
         `;
@@ -7783,7 +8030,15 @@ if (window.pdfjsLib) {
       'search': `<svg class="w-4 h-4 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
       'book-text': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/><path d="M8 11h8"/><path d="M8 7h6"/></svg>`,
       'circle-help': `<svg class="w-4 h-4 text-[#10B981] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`,
-      'arrow-left': `<svg class="w-3.5 h-3.5 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`
+      'arrow-left': `<svg class="w-3.5 h-3.5 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`,
+      'file-text': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>`,
+      'user-check': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polyline points="16 11 18 13 22 9"/></svg>`,
+      'credit-card': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>`,
+      'database': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>`,
+      'eye': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>`,
+      'download': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`,
+      'pencil': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>`,
+      'trash-2': `<svg class="w-4 h-4 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>`,
     };
 
     function getLucideSvg(name) {
@@ -7998,4 +8253,86 @@ if (window.pdfjsLib) {
 
         list.innerHTML = htmlArtigos + htmlTermos;
       }
+    }
+
+       // =========================================================================
+    // 21. FUNÇÕES DA CENTRAL DE PRIVACIDADE E CONTROLE DE DADOS
+    // =========================================================================
+    function mostrarDetalhesCategoriaPrivacidade(categoria) {
+      const box = document.getElementById('privacy-category-detail-box');
+      const user = getCurrentUser();
+      if (!box) return;
+
+      const detalhes = {
+        conta: {
+          titulo: 'Detalhes: Conta & Autenticação',
+          onde: serverAuthenticatedUser ? 'Banco PostgreSQL (Neon) + Cookie HttpOnly de sessão' : 'Armazenamento local criptografado (PBKDF2 600.000 iterações)',
+          dados: user ? `Nome (${user.name}), e-mail (${user.email}) e registro de consentimento LGPD.` : 'Dados cadastrais básicos e credenciais.',
+          finalidade: 'Autenticar seu acesso com segurança, proteger rotas contra CSRF e vincular seus dados à sua conta.'
+        },
+        rotina: {
+          titulo: 'Detalhes: Rotina & Produtividade',
+          onde: serverAuthenticatedUser ? 'Sincronizado no Neon PostgreSQL e em cache no navegador' : 'LocalStorage do navegador',
+          dados: `${(user?.routines || []).length} hábito(s), ${(user?.projects || []).length} projeto(s) e ${(user?.conversations || []).length} conversa(s).`,
+          finalidade: 'Organizar sua agenda diária, calcular sequências (Streak) e fornecer contexto ao Agente Gemini quando solicitado.'
+        },
+        financeiro: {
+          titulo: 'Detalhes: Dados Financeiros',
+          onde: 'Exclusivamente no armazenamento local deste navegador (nunca enviado a terceiros)',
+          dados: `${(financeData?.transactions || []).length} lançamento(s) registrado(s) e limite mensal configurado. O Nexus não solicita número completo, CVV ou senha de cartão.`,
+          finalidade: 'Permitir o acompanhamento pessoal de gastos mensais e assinaturas recorrentes.'
+        },
+        saude: {
+          titulo: 'Detalhes: Saúde & Bem-estar (LGPD Art. 11)',
+          onde: 'Armazenamento local mediante consentimento explícito no formulário',
+          dados: `${user?.workoutPlan ? 'Plano de treino ativo' : 'Nenhum treino ativo'} • ${user?.dietData ? 'Sugestão alimentar ativa' : 'Nenhuma sugestão alimentar ativa'}.`,
+          finalidade: 'Aplicar filtros de segurança clínica (bloqueio de 8 alérgenos e adaptação a dores articulares) com finalidade estritamente educativa.'
+        }
+      };
+
+      const info = detalhes[categoria];
+      if (!info) return;
+
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <h5 class="text-xs font-bold text-[#34D399]">${escapeHtml(info.titulo)}</h5>
+          <button type="button" onclick="document.getElementById('privacy-category-detail-box').classList.add('hidden')" class="text-[11px] text-[#94A3B8] hover:text-[#F8FAFC]">Fechar ✕</button>
+        </div>
+        <p class="text-[11px] text-[#94A3B8]"><strong class="text-[#F8FAFC]">Onde fica armazenado:</strong> ${escapeHtml(info.onde)}</p>
+        <p class="text-[11px] text-[#94A3B8]"><strong class="text-[#F8FAFC]">Registros atuais:</strong> ${escapeHtml(info.dados)}</p>
+        <p class="text-[11px] text-[#94A3B8]"><strong class="text-[#F8FAFC]">Finalidade:</strong> ${escapeHtml(info.finalidade)}</p>
+      `;
+    }
+
+    function alternarPreferenciaCookiePrivacidade() {
+      const novoNivel = prefs.cookieConsent === 'essential' ? 'all' : 'essential';
+      saveCookiePreferences(novoNivel);
+      switchSettingsTab('privacidade');
+    }
+
+    function alternarAcessibilidadeRapidaPrivacidade() {
+      const hasCustomAcc = Boolean(
+        prefs.highContrast ||
+        prefs.dyslexiaFont ||
+        prefs.readingRuler ||
+        prefs.readingMask ||
+        prefs.calmMode ||
+        prefs.ttsEnabled ||
+        prefs.screenReaderAssist ||
+        prefs.vlibrasEnabled ||
+        prefs.fontScale !== 1
+      );
+
+      if (hasCustomAcc) {
+        const keepConsent = prefs.cookieConsent;
+        prefs = { ...DEFAULT_PREFS, cookieConsent: keepConsent };
+        savePrefs();
+        showToast('Preferências de acessibilidade restauradas para o padrão.', null, 'info');
+      } else {
+        switchSettingsTab('acessibilidade');
+        showToast('Escolha os recursos inclusivos que deseja ativar.', null, 'info');
+        return;
+      }
+      switchSettingsTab('privacidade');
     }
