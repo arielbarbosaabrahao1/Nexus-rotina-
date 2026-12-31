@@ -174,7 +174,7 @@ if (window.pdfjsLib) {
       }
     }
 
-        function loadBackendConfig() {
+          function loadBackendConfig() {
       const defaults = {
         chatEndpoint: '/api/chat',
         inviteCode: '',
@@ -184,7 +184,12 @@ if (window.pdfjsLib) {
       };
       try {
         const saved = JSON.parse(localStorage.getItem(NEXUS_BACKEND_KEY) || '{}');
-        return { ...defaults, ...saved, inviteCode: '' };
+        return {
+          ...defaults,
+          ...saved,
+          chatEndpoint: '/api/chat',
+          inviteCode: ''
+        };
       } catch {
         return defaults;
       }
@@ -2136,8 +2141,8 @@ if (window.pdfjsLib) {
     }
 
     async function handleLogout() {
-      const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-      if (isHttpOrigin && serverAuthenticatedUser) {
+      const endpointUrl = backendConfig.chatEndpoint || '/api/chat';
+      if (window.location.protocol.startsWith('http')) {
         try {
           await fetch(OAUTH_ENDPOINTS.logout, { method: 'POST', credentials: 'include' });
         } catch (_) {}
@@ -4795,7 +4800,7 @@ if (window.pdfjsLib) {
             text: m.content
           }));
 
-          const res = await fetch(backendConfig.chatEndpoint, {
+          const res = await fetch(endpointUrl, {
             method: 'POST',
             credentials: 'include',
             headers: {
