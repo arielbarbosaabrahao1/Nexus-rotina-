@@ -5784,19 +5784,108 @@ if (window.pdfjsLib) {
             </div>
           </div>
         `;
-      } else if (tab === 'ajuda') {
+                } else if (tab === 'ajuda') {
         area.innerHTML = `
-          <div class="space-y-4 text-xs">
-            <h3 class="font-editorial text-2xl font-bold">Ajuda e Dicionário</h3>
-            <div class="settings-card p-5 rounded-2xl border space-y-2.5" style="background-color: var(--bg-input); border-color: var(--border-color);">
-              <p><strong>Function Calling:</strong> Permite que o Google Gemini proponha ações reais na sua rotina com sua aprovação explícita.</p>
-              <p><strong>Streak (Sequência):</strong> Quantidade de dias consecutivos com pelo menos 1 hábito concluído.</p>
-              <p><strong>Modo Dia Difícil:</strong> Reduz o checklist do dia para apenas 2 tarefas essenciais em períodos de sobrecarga.</p>
-              <button type="button" onclick="closeSettings(); openTutorial();" class="mt-2 min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] text-[#0F1115] font-bold">Rever Tutorial Interativo</button>
+          <div class="space-y-6 text-xs text-[#F8FAFC]">
+            <!-- Cabeçalho -->
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h3 class="font-editorial text-2xl font-bold text-[#F8FAFC]">Ajuda e Dicionário</h3>
+                <p class="text-[#94A3B8] mt-1">Encontre explicações, aprenda a utilizar as ferramentas e descubra tudo o que o Nexus pode fazer.</p>
+              </div>
+              <button type="button" onclick="closeSettings(); openTutorial();" class="inline-flex items-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+                <i data-lucide="circle-play" class="w-4 h-4 text-[#10B981]"></i>
+                <span>Rever Tutorial Interativo</span>
+              </button>
+            </div>
+
+            <!-- Barra de Pesquisa Inteligente -->
+            <div class="relative">
+              <i data-lucide="search" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94A3B8]"></i>
+              <input
+                id="help-search-input"
+                type="text"
+                oninput="filtrarAjudaEDicionario(this.value)"
+                placeholder="O que você procura? Pesquise funcionalidades, termos ou dúvidas..."
+                class="w-full rounded-xl border border-[#2A2F3A] bg-[#14171D] py-2.5 pl-10 pr-4 text-xs text-[#F8FAFC] placeholder-[#94A3B8] focus:border-[#10B981] outline-none"
+              />
+            </div>
+
+            <!-- VISÃO 1: Tela Principal (6 Categorias + Dicionário Nexus) -->
+            <div id="help-home-view" class="space-y-6">
+              <div>
+                <h4 class="mb-3 text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Central de Conhecimento</h4>
+                <div id="help-categories-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+              </div>
+
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <i data-lucide="book-text" class="w-4 h-4 text-[#10B981]"></i>
+                    <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#F8FAFC]">Dicionário Nexus</h4>
+                  </div>
+                  <button type="button" onclick="abrirDicionario('Todos')" class="text-[11px] font-semibold text-[#34D399] hover:underline">
+                    Ver glossário completo
+                  </button>
+                </div>
+                <p class="text-[11px] text-[#94A3B8]">Consulte rapidamente termos técnicos utilizados no aplicativo.</p>
+                <div id="dictionary-pills-preview" class="flex flex-wrap gap-2 pt-1"></div>
+              </div>
+            </div>
+
+            <!-- VISÃO 2: Artigos e Tutoriais da Categoria Selecionada -->
+            <div id="help-category-view" class="hidden space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <button type="button" onclick="voltarParaAjudaHome()" class="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+                    <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-[#10B981]"></i>
+                    <span>Voltar</span>
+                  </button>
+                  <div id="help-category-header" class="flex items-center gap-3"></div>
+                </div>
+              </div>
+              <div id="help-articles-list" class="space-y-3"></div>
+            </div>
+
+            <!-- VISÃO 3: Tela Separada do Dicionário Nexus -->
+            <div id="help-dictionary-view" class="hidden space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                  <button type="button" onclick="voltarParaAjudaHome()" class="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+                    <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-[#10B981]"></i>
+                    <span>Voltar</span>
+                  </button>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <i data-lucide="book-text" class="w-4 h-4 text-[#10B981]"></i>
+                      <h4 class="text-sm font-bold text-[#F8FAFC]">Dicionário Nexus — Glossário Técnico</h4>
+                    </div>
+                    <p class="text-[11px] text-[#94A3B8]">Consulte o significado e a aplicação de termos técnicos no aplicativo.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div id="dictionary-filter-pills" class="flex flex-wrap gap-2"></div>
+              <div id="dictionary-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+            </div>
+
+            <!-- Rodapé separado -->
+            <div class="border-t border-[#2A2F3A] pt-4">
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <i data-lucide="circle-help" class="w-4 h-4 text-[#10B981] shrink-0"></i>
+                  <span>Ainda precisa de ajuda? Consulte as perguntas frequentes ou envie feedback.</span>
+                </div>
+                <button type="button" onclick="closeSettings(); goToLanding(); setTimeout(() => document.getElementById('landing-faq-list')?.scrollIntoView({ behavior: 'smooth' }), 150);" class="min-h-[34px] px-3.5 py-1.5 rounded-xl border border-[#10B981]/40 bg-[#172B27] hover:bg-[#10B981] text-[#34D399] hover:text-[#0F1115] text-xs font-bold transition">
+                  Ver FAQ
+                </button>
+              </div>
             </div>
           </div>
         `;
+        inicializarAjudaEDicionario();
       } else if (tab === 'privacidade') {
+
         area.innerHTML = `
           <div class="space-y-4 text-xs leading-relaxed">
             <h3 class="font-editorial text-2xl font-bold">Privacidade e Preferências</h3>
@@ -7448,3 +7537,447 @@ if (window.pdfjsLib) {
       }
     })();
   
+         // =========================================================================
+    // 20. CENTRAL DE CONHECIMENTO & DICIONÁRIO NEXUS (COMPLETO E INTERATIVO)
+    // =========================================================================
+    const CATEGORIAS_CONHECIMENTO_NEXUS = [
+      {
+        id: 'inicio',
+        titulo: 'Primeiros passos',
+        desc: 'Introdução, navegação, projetos e atalhos.',
+        icone: 'book-open',
+        artigos: [
+          {
+            titulo: '1. Conhecendo a interface do Nexus',
+            conteudo: 'O Nexus reúne chat inteligente, gestão de hábitos, controle financeiro e relatórios reais em um único painel. A barra lateral esquerda alterna entre as 6 áreas principais e concentra suas conversas e notebooks.',
+            acaoLabel: 'Ir para Início & Chat',
+            acaoJs: "closeSettings(); switchMainView('chat');"
+          },
+          {
+            titulo: '2. Como iniciar uma conversa com o agente',
+            conteudo: 'Na tela inicial, digite sua dúvida ou pedido na caixa central e pressione Enter. Você pode usar os botões de sugestão rápida acima do campo para consultar seu progresso ou organizar sua rotina.',
+            acaoLabel: 'Abrir Chat',
+            acaoJs: "closeSettings(); switchMainView('chat');"
+          },
+          {
+            titulo: '3. Como criar e organizar projetos (Notebooks)',
+            conteudo: 'Projetos funcionam como espaços temáticos com diretrizes personalizadas enviadas ao Gemini. Clique em "+ Adicionar notebook" na barra lateral ou acesse a aba Projetos para criar e vincular um contexto ao chat.',
+            acaoLabel: 'Abrir Projetos',
+            acaoJs: "closeSettings(); switchMainView('projetos');"
+          },
+          {
+            titulo: '4. Como utilizar as abas principais',
+            conteudo: 'Use "Agenda de Rotina" para hábitos e caixa de entrada, "Faturas do Cartão" para lançamentos mensais, "Painel" para acompanhar seu Streak e "Relatórios" para exportar resumos em PDF.',
+            acaoLabel: 'Abrir Agenda',
+            acaoJs: "closeSettings(); switchMainView('rotina');"
+          },
+          {
+            titulo: '5. Como configurar suas preferências',
+            conteudo: 'No menu Configurações (canto inferior esquerdo), você gerencia sua conta, ajusta o modelo do Gemini, ativa recursos de acessibilidade e exporta backups dos seus dados.',
+            acaoLabel: 'Ir para Minha Conta',
+            acaoJs: "switchSettingsTab('conta');"
+          },
+          {
+            titulo: '6. Atalhos de teclado disponíveis',
+            conteudo: 'Use Ctrl + K para abrir a Paleta de Comandos, Ctrl + U para anexar arquivos no chat, Ctrl + / para ver todos os atalhos, N para novo hábito, R para Revisão do Dia e teclas 1 a 6 para alternar entre as abas.',
+            acaoLabel: 'Ver tabela de atalhos',
+            acaoJs: "closeSettings(); openShortcutsModal();"
+          }
+        ]
+      },
+      {
+        id: 'gemini',
+        titulo: 'Agente Gemini',
+        desc: 'Function Calling, memória, voz e documentos.',
+        icone: 'message-square-text',
+        artigos: [
+          {
+            titulo: 'Function Calling e Governança Humana',
+            conteudo: 'O agente pode propor ações estruturadas (como criar hábitos, concluir tarefas ou registrar gastos), mas nunca altera nada sem exibir um Cartão de Confirmação para você clicar em "Autorizar ação".'
+          },
+          {
+            titulo: 'Memória de conversa e Diretrizes de Projeto',
+            conteudo: 'Cada conversa mantém o contexto recente das mensagens trocadas. Quando um Projeto (Notebook) está ativo, suas instruções personalizadas orientam o tom e o foco das respostas do Gemini.',
+            acaoLabel: 'Gerenciar Projetos',
+            acaoJs: "closeSettings(); switchMainView('projetos');"
+          },
+          {
+            titulo: 'Tutorial: Como pedir para criar ou alterar tarefas',
+            conteudo: 'Escreva naturalmente no chat, por exemplo: "Adicione estudar Java às 19:00 de segunda a sexta" ou "Registre um gasto de R$ 45 no mercado". Revise o cartão gerado e autorize com um clique.',
+            acaoLabel: 'Testar no Chat',
+            acaoJs: "closeSettings(); switchMainView('chat');"
+          },
+          {
+            titulo: 'Tutorial: Como anexar e analisar documentos (PDF, DOCX, TXT)',
+            conteudo: 'Clique no botão "+" no campo de mensagem (ou pressione Ctrl + U) para selecionar um arquivo. A extração de texto acontece localmente no seu navegador via PDF.js e Mammoth.js antes do envio.'
+          },
+          {
+            titulo: 'Comunicação bilateral por voz e ditado',
+            conteudo: 'Use o ícone de microfone para ditar mensagens ou ativar comandos de acessibilidade por voz (como "abrir rotina", "ativar alto contraste" ou "ler resposta").'
+          },
+          {
+            titulo: 'Histórico de ações executadas',
+            conteudo: 'Todas as ações propostas pelo Gemini que você autorizou ou cancelou ficam registradas na trilha de auditoria para transparência total.',
+            acaoLabel: 'Abrir Histórico do Agente',
+            acaoJs: "closeSettings(); openNexusHistoryModal();"
+          }
+        ]
+      },
+      {
+        id: 'rotina',
+        titulo: 'Rotina e produtividade',
+        desc: 'Hábitos, Modo Dia Difícil, Foco, Streak e relatórios.',
+        icone: 'calendar-check',
+        artigos: [
+          {
+            titulo: 'Hábitos recorrentes e Caixa de Entrada',
+            conteudo: 'Hábitos são atividades fixas com horário e dias da semana. Já a Caixa de Entrada serve para anotar tarefas rápidas sem horário definido, que depois podem ser promovidas para a agenda com um clique.',
+            acaoLabel: 'Abrir Agenda de Rotina',
+            acaoJs: "closeSettings(); switchMainView('rotina');"
+          },
+          {
+            titulo: 'Linha do Tempo e Detecção de Janelas Livres',
+            conteudo: 'Na aba Agenda de Rotina, alterne entre "Hoje" (que mostra o bloco atual e intervalos livres entre tarefas) e "Semana (Seg–Dom)" para uma visão panorâmica.',
+            acaoLabel: 'Ver Linha do Tempo',
+            acaoJs: "closeSettings(); switchMainView('rotina');"
+          },
+          {
+            titulo: 'Streak (Sequência) e Escudo de Sequência',
+            conteudo: 'O Streak conta quantos dias seguidos você concluiu pelo menos 1 hábito. No Painel, você recebe 1 Escudo por semana para proteger sua sequência em dias de imprevisto sem perder o progresso.',
+            acaoLabel: 'Abrir Painel',
+            acaoJs: "closeSettings(); switchMainView('painel');"
+          },
+          {
+            titulo: 'Modo Foco (Pomodoro integrado)',
+            conteudo: 'Clique em "▶ Foco" ao lado de qualquer atividade para iniciar ciclos de 25 minutos de concentração e pausas de 5 ou 15 minutos com aviso sonoro suave ao finalizar.'
+          },
+          {
+            titulo: 'Modo Dia Difícil e Rotina Visual Passo a Passo',
+            conteudo: 'Em dias de sobrecarga ou cansaço, o Modo Dia Difícil reduz o checklist para apenas 2 prioridades essenciais. O botão "Passo a Passo" no topo exibe uma tarefa por vez com pictograma e timer.',
+            acaoLabel: 'Abrir Passo a Passo',
+            acaoJs: "closeSettings(); toggleVisualRoutineModal();"
+          },
+          {
+            titulo: 'Revisão do Dia e Relatórios Analíticos em PDF',
+            conteudo: 'Use "Revisão do Dia" à noite para registrar seu nível de energia e mover pendências para amanhã. Na aba Relatórios, acompanhe a taxa individual por hábito e exporte um PDF limpo.',
+            acaoLabel: 'Abrir Relatórios',
+            acaoJs: "closeSettings(); switchMainView('relatorios');"
+          }
+        ]
+      },
+      {
+        id: 'saude',
+        titulo: 'Saúde e bem-estar',
+        desc: 'Treinos, cargas, nutrição e bloqueio de alérgenos.',
+        icone: 'heart-pulse',
+        artigos: [
+          {
+            titulo: 'Gerador de Sugestão de Treino & Medidas Corporais',
+            conteudo: 'Disponível na Agenda de Rotina ("Treino & Cargas"), permite registrar peso, altura e medidas corporais e gera uma divisão educativa adaptada a dores no joelho, lombar, ombro ou punho.',
+            acaoLabel: 'Ir para Agenda de Rotina',
+            acaoJs: "closeSettings(); switchMainView('rotina');"
+          },
+          {
+            titulo: 'Sugestão Nutricional e Estimativa de Calorias',
+            conteudo: 'Calcula uma estimativa educativa (equação Mifflin-St Jeor) fracionada entre 3 e 6 refeições diárias conforme sua rotina de exercícios, objetivo e tempo de preparo.',
+            acaoLabel: 'Ir para Agenda de Rotina',
+            acaoJs: "closeSettings(); switchMainView('rotina');"
+          },
+          {
+            titulo: 'Bloqueio estruturado de 8 alérgenos',
+            conteudo: 'O motor alimentar bloqueia automaticamente Ovo, Amendoim, Castanhas, Leite/Lactose, Glúten, Soja, Peixe e Frutos do mar — tratando amendoim (leguminosa) e castanhas (oleaginosas) separadamente.'
+          },
+          {
+            titulo: 'Aviso educativo e acompanhamento profissional',
+            conteudo: 'Todas as sugestões de treino e alimentação têm caráter estritamente informativo e possuem travas clínicas de segurança. Elas não substituem médicos, nutricionistas (CRN) ou profissionais de Educação Física (CREF).'
+          }
+        ]
+      },
+      {
+        id: 'acessibilidade',
+        titulo: 'Acessibilidade',
+        desc: 'Alto contraste, dislexia, régua de leitura e VLibras.',
+        icone: 'accessibility',
+        artigos: [
+          {
+            titulo: 'Paletas de cores, Alto Contraste e Tamanho da Fonte',
+            conteudo: 'Na aba Acessibilidade, você pode alternar entre Padrão Claro, Modo Escuro, Verde Suave, Sépia Calmo ou Alto Contraste, além de ajustar a escala de texto entre 85% e 135%.',
+            acaoLabel: 'Abrir Acessibilidade',
+            acaoJs: "switchSettingsTab('acessibilidade');"
+          },
+          {
+            titulo: 'Fonte para dislexia (Lexend)',
+            conteudo: 'Ativa a tipografia Lexend em toda a interface, projetada com espaçamento e formas de caracteres que reduzem o esforço visual e facilitam a fluência de leitura.',
+            acaoLabel: 'Abrir Acessibilidade',
+            acaoJs: "switchSettingsTab('acessibilidade');"
+          },
+          {
+            titulo: 'Régua de leitura, Máscara de foco e Modo Calmo',
+            conteudo: 'A Régua adiciona uma guia horizontal que acompanha o cursor; a Máscara escurece o restante da tela para evitar distrações; e o Modo Calmo desativa todas as animações.',
+            acaoLabel: 'Abrir Acessibilidade',
+            acaoJs: "switchSettingsTab('acessibilidade');"
+          },
+          {
+            titulo: 'Leitor de interface, Voz em alta (TTS) e VLibras',
+            conteudo: 'O Leitor de Interface narra botões e campos ao clicar ou navegar com Tab; o TTS lê respostas do chat em voz alta; e o VLibras ativa o intérprete virtual de Língua Brasileira de Sinais.',
+            acaoLabel: 'Abrir Acessibilidade',
+            acaoJs: "switchSettingsTab('acessibilidade');"
+          }
+        ]
+      },
+      {
+        id: 'seguranca',
+        titulo: 'Segurança e privacidade',
+        desc: 'LGPD, consentimento, backups e criptografia.',
+        icone: 'shield-check',
+        artigos: [
+          {
+            titulo: 'Conformidade LGPD e Consentimento de Dados Sensíveis',
+            conteudo: 'O Nexus segue a Lei nº 13.709/2018. Dados sensíveis de bem-estar (Art. 11) só são processados mediante consentimento explícito e nunca são vendidos ou compartilhados com anunciantes.',
+            acaoLabel: 'Ler Política de Privacidade',
+            acaoJs: "closeSettings(); openPrivacyPolicyModal();"
+          },
+          {
+            titulo: 'Cookies essenciais, preferências e Armazenamento Local',
+            conteudo: 'Utilizamos apenas cookies estritamente necessários para autenticação e proteção CSRF, além do LocalStorage do navegador para guardar seus hábitos, temas e preferências com agilidade.'
+          },
+          {
+            titulo: 'Criptografia PBKDF2, Sessão e Autenticação OAuth',
+            conteudo: 'Senhas locais são protegidas por derivação criptográfica PBKDF2 (600.000 iterações SHA-256) com salt exclusivo. O login com Google utiliza OAuth seguro com cookies HttpOnly e proteção CSRF.'
+          },
+          {
+            titulo: 'Exportação, Restauração de Backups e Exclusão de Conta',
+            conteudo: 'Pelo Art. 18 da LGPD, você pode baixar uma cópia completa em .json, restaurar backups mediante confirmação de senha ou excluir definitivamente sua conta na aba "Minha conta & LGPD".',
+            acaoLabel: 'Ir para Minha Conta & LGPD',
+            acaoJs: "switchSettingsTab('conta');"
+          }
+        ]
+      }
+    ];
+
+    const TERMOS_DICIONARIO_NEXUS = [
+      { termo: 'Function Calling', categoria: 'Agente Gemini', definicao: 'Permite que o agente Gemini proponha ações reais na sua rotina (criar tarefas, ajustar hábitos) mediante sua autorização explícita.' },
+      { termo: 'Streak', categoria: 'Rotina', definicao: 'Contagem de dias consecutivos em que você concluiu pelo menos um hábito ativo, protegida pelo Escudo de Sequência.' },
+      { termo: 'OAuth', categoria: 'Segurança', definicao: 'Protocolo seguro de autenticação que permite conectar sua conta Google sem expor sua senha diretamente ao aplicativo.' },
+      { termo: 'LGPD', categoria: 'Privacidade', definicao: 'Lei Geral de Proteção de Dados (Lei nº 13.709/2018), que garante seu controle total sobre exportação, consentimento e exclusão de dados.' },
+      { termo: 'TTS', categoria: 'Acessibilidade', definicao: 'Text-to-Speech: síntese de voz que lê respostas do agente e textos da interface em voz alta para apoio auditivo e cognitivo.' },
+      { termo: 'LocalStorage', categoria: 'Armazenamento', definicao: 'Armazenamento local do navegador usado para salvar preferências de interface, acessibilidade e dados offline com rapidez.' },
+      { termo: 'PBKDF2', categoria: 'Criptografia', definicao: 'Função de derivação criptográfica que protege senhas aplicando 600.000 iterações antes de validar qualquer acesso.' },
+      { termo: 'CSRF', categoria: 'Segurança', definicao: 'Cross-Site Request Forgery: proteção que bloqueia comandos não autorizados enviados por sites externos em nome do usuário.' },
+      { termo: 'API', categoria: 'Arquitetura', definicao: 'Interface de Programação de Aplicações que conecta o painel do Nexus aos serviços de inteligência artificial e sincronização.' },
+      { termo: 'Token', categoria: 'Segurança & IA', definicao: 'Pode representar tanto uma chave temporária de autenticação segura quanto as unidades de texto processadas pelo Gemini.' },
+      { termo: 'Frontend', categoria: 'Arquitetura', definicao: 'A parte visual e interativa do Nexus executada no seu navegador (HTML, CSS e JavaScript).' },
+      { termo: 'Backend', categoria: 'Arquitetura', definicao: 'O servidor seguro (/api/chat, /api/auth) que valida sessões e comunica-se com a API do Google Gemini.' }
+    ];
+
+    let termoAtivoDicionarioNexus = 'Todos';
+
+    function inicializarAjudaEDicionario() {
+      const grid = document.getElementById('help-categories-grid');
+      const pills = document.getElementById('dictionary-pills-preview');
+      if (grid) {
+        grid.innerHTML = CATEGORIAS_CONHECIMENTO_NEXUS.map(cat => `
+          <button type="button" onclick="abrirCategoriaConhecimento('${cat.id}')" class="flex items-start gap-4 rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981]/60 p-5 text-left transition">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+              <i data-lucide="${cat.icone}" class="w-[21px] h-[21px] text-[#10B981]" stroke-width="1.8"></i>
+            </div>
+            <div class="space-y-1.5">
+              <h5 class="text-sm font-bold text-[#F8FAFC]">${escapeHtml(cat.titulo)}</h5>
+              <p class="text-[11px] leading-relaxed text-[#94A3B8]">${escapeHtml(cat.desc)}</p>
+              <span class="inline-block rounded-md border border-[#2A2F3A] bg-[#1A1D24] px-2 py-0.5 text-[10px] font-semibold text-[#94A3B8]">
+                ${cat.artigos.length} artigos
+              </span>
+            </div>
+          </button>
+        `).join('');
+      }
+      if (pills) {
+        pills.innerHTML = TERMOS_DICIONARIO_NEXUS.slice(0, 8).map(item => `
+          <button type="button" onclick="abrirDicionario('${escapeHtml(item.termo)}')" class="inline-flex items-center gap-2 rounded-full border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] px-3 py-1.5 text-[11px] font-medium text-[#F8FAFC] transition">
+            <span class="h-1.5 w-1.5 rounded-full bg-[#10B981]"></span>
+            <span>${escapeHtml(item.termo)}</span>
+          </button>
+        `).join('');
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function abrirCategoriaConhecimento(catId) {
+      const cat = CATEGORIAS_CONHECIMENTO_NEXUS.find(c => c.id === catId);
+      if (!cat) return;
+
+      document.getElementById('help-home-view')?.classList.add('hidden');
+      document.getElementById('help-dictionary-view')?.classList.add('hidden');
+      document.getElementById('help-category-view')?.classList.remove('hidden');
+
+      const header = document.getElementById('help-category-header');
+      const list = document.getElementById('help-articles-list');
+
+      if (header) {
+        header.innerHTML = `
+          <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+            <i data-lucide="${cat.icone}" class="w-5 h-5 text-[#10B981]" stroke-width="1.8"></i>
+          </div>
+          <div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">${escapeHtml(cat.titulo)}</h4>
+            <p class="text-[11px] text-[#94A3B8]">${escapeHtml(cat.desc)}</p>
+          </div>
+        `;
+      }
+
+      if (list) {
+        list.innerHTML = cat.artigos.map(art => `
+          <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 space-y-2.5">
+            <h5 class="text-sm font-bold text-[#F8FAFC]">${escapeHtml(art.titulo)}</h5>
+            <p class="text-xs leading-relaxed text-[#94A3B8]">${escapeHtml(art.conteudo)}</p>
+            ${art.acaoLabel ? `
+              <div class="pt-1">
+                <button type="button" onclick="${art.acaoJs}" class="inline-flex items-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#172B27] hover:bg-[#10B981] px-3 py-1.5 text-[11px] font-bold text-[#34D399] hover:text-[#0F1115] transition">
+                  <span>${escapeHtml(art.acaoLabel)}</span>
+                  <span>→</span>
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+      }
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function abrirDicionario(termoSelecionado = 'Todos') {
+      termoAtivoDicionarioNexus = termoSelecionado;
+      document.getElementById('help-home-view')?.classList.add('hidden');
+      document.getElementById('help-category-view')?.classList.add('hidden');
+      document.getElementById('help-dictionary-view')?.classList.remove('hidden');
+      renderizarTelaDicionarioNexus(document.getElementById('help-search-input')?.value || '');
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function voltarParaAjudaHome() {
+      document.getElementById('help-dictionary-view')?.classList.add('hidden');
+      document.getElementById('help-category-view')?.classList.add('hidden');
+      document.getElementById('help-home-view')?.classList.remove('hidden');
+      const input = document.getElementById('help-search-input');
+      if (input) input.value = '';
+    }
+
+    function renderizarTelaDicionarioNexus(filtroTexto = '') {
+      const pillsContainer = document.getElementById('dictionary-filter-pills');
+      const cardsGrid = document.getElementById('dictionary-cards-grid');
+      if (!pillsContainer || !cardsGrid) return;
+
+      const todosTermos = ['Todos', ...TERMOS_DICIONARIO_NEXUS.map(t => t.termo)];
+      pillsContainer.innerHTML = todosTermos.map(nome => {
+        const ativo = termoAtivoDicionarioNexus === nome;
+        return `
+          <button type="button" onclick="abrirDicionario('${escapeHtml(nome)}')" class="inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${
+            ativo
+              ? 'border-[#10B981] bg-[#172B27] text-[#F8FAFC]'
+              : 'border-[#2A2F3A] bg-[#14171D] text-[#94A3B8] hover:border-[#10B981]/60 hover:text-[#F8FAFC]'
+          }">
+            ${ativo ? '<span class="h-1.5 w-1.5 rounded-full bg-[#10B981]"></span>' : ''}
+            <span>${escapeHtml(nome)}</span>
+          </button>
+        `;
+      }).join('');
+
+      const busca = normalizeText(filtroTexto.trim());
+      const filtrados = TERMOS_DICIONARIO_NEXUS.filter(item =>
+        !busca ||
+        normalizeText(item.termo).includes(busca) ||
+        normalizeText(item.definicao).includes(busca) ||
+        normalizeText(item.categoria).includes(busca)
+      );
+
+      filtrados.sort((a, b) => (a.termo === termoAtivoDicionarioNexus ? -1 : b.termo === termoAtivoDicionarioNexus ? 1 : 0));
+
+      cardsGrid.innerHTML = filtrados.map(item => {
+        const destacado = item.termo === termoAtivoDicionarioNexus;
+        return `
+          <div class="rounded-2xl border p-4 transition ${destacado ? 'border-[#10B981] bg-[#14171D]' : 'border-[#2A2F3A] bg-[#14171D]'}">
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <h5 class="text-sm font-bold text-[#F8FAFC]">${escapeHtml(item.termo)}</h5>
+              <span class="rounded-md px-2 py-0.5 text-[10px] font-semibold ${destacado ? 'bg-[#172B27] text-[#34D399]' : 'bg-[#1A1D24] text-[#94A3B8]'}">
+                ${escapeHtml(item.categoria)}
+              </span>
+            </div>
+            <p class="text-[11px] leading-relaxed text-[#94A3B8]">${escapeHtml(item.definicao)}</p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function filtrarAjudaEDicionario(valor) {
+      const busca = normalizeText(valor.trim());
+      if (!busca) {
+        voltarParaAjudaHome();
+        return;
+      }
+
+      const dictView = document.getElementById('help-dictionary-view');
+      if (dictView && !dictView.classList.contains('hidden')) {
+        renderizarTelaDicionarioNexus(valor);
+        return;
+      }
+
+      // Busca simultânea nos artigos de todas as 6 categorias e no Dicionário
+      const artigosEncontrados = [];
+      CATEGORIAS_CONHECIMENTO_NEXUS.forEach(cat => {
+        cat.artigos.forEach(art => {
+          if (normalizeText(art.titulo).includes(busca) || normalizeText(art.conteudo).includes(busca)) {
+            artigosEncontrados.push({ ...art, categoriaNome: cat.titulo });
+          }
+        });
+      });
+
+      const termosEncontrados = TERMOS_DICIONARIO_NEXUS.filter(t =>
+        normalizeText(t.termo).includes(busca) || normalizeText(t.definicao).includes(busca)
+      );
+
+      document.getElementById('help-home-view')?.classList.add('hidden');
+      document.getElementById('help-dictionary-view')?.classList.add('hidden');
+      document.getElementById('help-category-view')?.classList.remove('hidden');
+
+      const header = document.getElementById('help-category-header');
+      const list = document.getElementById('help-articles-list');
+
+      if (header) {
+        header.innerHTML = `
+          <div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Resultados da busca por "${escapeHtml(valor)}"</h4>
+            <p class="text-[11px] text-[#94A3B8]">${artigosEncontrados.length} artigo(s) e ${termosEncontrados.length} termo(s) encontrado(s).</p>
+          </div>
+        `;
+      }
+
+      if (list) {
+        if (!artigosEncontrados.length && !termosEncontrados.length) {
+          list.innerHTML = `<div class="rounded-2xl border border-dashed border-[#2A2F3A] bg-[#14171D] p-6 text-center text-xs text-[#94A3B8]">Nenhum resultado encontrado para "${escapeHtml(valor)}".</div>`;
+          return;
+        }
+
+        const htmlArtigos = artigosEncontrados.map(art => `
+          <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <h5 class="text-sm font-bold text-[#F8FAFC]">${escapeHtml(art.titulo)}</h5>
+              <span class="rounded-md bg-[#172B27] px-2 py-0.5 text-[10px] font-semibold text-[#34D399]">${escapeHtml(art.categoriaNome)}</span>
+            </div>
+            <p class="text-xs leading-relaxed text-[#94A3B8]">${escapeHtml(art.conteudo)}</p>
+            ${art.acaoLabel ? `<button type="button" onclick="${art.acaoJs}" class="inline-flex items-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#172B27] hover:bg-[#10B981] px-3 py-1.5 text-[11px] font-bold text-[#34D399] hover:text-[#0F1115] transition">${escapeHtml(art.acaoLabel)} →</button>` : ''}
+          </div>
+        `).join('');
+
+        const htmlTermos = termosEncontrados.map(t => `
+          <div class="rounded-2xl border border-[#10B981]/40 bg-[#14171D] p-4 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <h5 class="text-sm font-bold text-[#F8FAFC]">📘 ${escapeHtml(t.termo)}</h5>
+              <span class="rounded-md bg-[#1A1D24] px-2 py-0.5 text-[10px] font-semibold text-[#94A3B8]">Dicionário • ${escapeHtml(t.categoria)}</span>
+            </div>
+            <p class="text-xs leading-relaxed text-[#94A3B8]">${escapeHtml(t.definicao)}</p>
+          </div>
+        `).join('');
+
+        list.innerHTML = htmlArtigos + htmlTermos;
+      }
+    }
