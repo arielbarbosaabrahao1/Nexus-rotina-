@@ -178,7 +178,7 @@ if (window.pdfjsLib) {
       const defaults = {
         chatEndpoint: '/api/chat',
         inviteCode: '',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash-lite',
         responseStyle: 'equilibrado',
         useRoutineContext: true
       };
@@ -4810,7 +4810,7 @@ if (window.pdfjsLib) {
             },
             signal: activeChatAbortController.signal,
             body: JSON.stringify({
-              model: backendConfig.model || 'gemini-2.5-flash',
+              model: backendConfig.model || 'gemini-3.5-flash-lite',
               messages: formattedMessages,
               context: {
                 responseStyle: backendConfig.responseStyle || 'equilibrado',
@@ -5637,8 +5637,8 @@ if (window.pdfjsLib) {
                 <div>
                   <label class="font-semibold text-[#F8FAFC] block mb-1.5" for="cfg-model">Modelo de linguagem</label>
                   <select id="cfg-model" class="w-full p-2.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#F8FAFC] outline-none focus:border-[#10B981]">
-                    <option value="gemini-2.5-flash" ${backendConfig.model === 'gemini-2.5-flash' ? 'selected' : ''}>Gemini 2.5 Flash (Rápido & Recomendado)</option>
-                    <option value="gemini-2.5-pro" ${backendConfig.model === 'gemini-2.5-pro' ? 'selected' : ''}>Gemini 2.5 Pro (Análise Profunda)</option>
+                  <option value="gemini-3.5-flash-lite" ${backendConfig.model === 'gemini-3.5-flash-lite' ? 'selected' : ''}>Gemini 3.5 Flash Lite (Rápido & Recomendado)</option>
+                  <option value="gemini-3.5-flash" ${backendConfig.model === 'gemini-3.5-flash' ? 'selected' : ''}>Gemini 3.5 Flash (Análise Profunda)</option>
                   </select>
                 </div>
 

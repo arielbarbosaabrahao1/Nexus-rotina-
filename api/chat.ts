@@ -17,10 +17,10 @@ interface RuntimeContextInput {
 }
 
 const ALLOWED_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
   'gemini-2.5-flash',
   'gemini-2.5-pro',
-  'gemini-2.5-flash-lite',
-  'gemini-3.5-flash-lite',
 ];
 const ALLOWED_ORIGIN = 'https://nexus-rotina-xi.vercel.app';
 
@@ -222,10 +222,10 @@ export default async function handler(req: any, res: any) {
       context.userName = session.name;
     }
 
-    const model =
+      const model =
       typeof body.model === 'string' && ALLOWED_MODELS.includes(body.model)
         ? body.model
-        : 'gemini-2.5-flash';
+        : 'gemini-3.5-flash-lite';
 
     const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
     for (const m of rawMessages.slice(-16)) {
@@ -274,7 +274,7 @@ export default async function handler(req: any, res: any) {
 
     const host = 'https://' + ['generativelanguage', 'googleapis', 'com'].join('.');
     const baseUrl = host + '/v1beta/models/';
-    const modelsToTry = Array.from(new Set([model, 'gemini-2.5-flash', 'gemini-2.5-flash-lite']));
+    const modelsToTry = Array.from(new Set([model, 'gemini-3.5-flash-lite', 'gemini-3.5-flash']));
     const now = Date.now();
     let upstream: any = null;
     let data: any = null;
