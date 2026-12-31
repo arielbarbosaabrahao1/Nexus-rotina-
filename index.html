@@ -783,7 +783,7 @@
   <!-- TELA 2: APLICATIVO PRINCIPAL NEXUS                                    -->
   <!-- ===================================================================== -->
   <div id="app-screen" class="hidden min-h-screen flex flex-col lg:flex-row pb-16 lg:pb-0 relative z-10">
-    <aside id="main-sidebar" aria-label="Menu principal" class="hidden lg:flex w-60 shrink-0 border-r flex-col justify-between p-3.5 transition-all duration-200" style="background-color: var(--bg-sidebar); border-color: var(--border-color);">
+    <aside id="main-sidebar" aria-label="Menu principal" class="hidden lg:flex w-60 shrink-0 border-r flex-col justify-between p-3.5 transition-all duration-200 relative z-30" style="background-color: var(--bg-sidebar); border-color: var(--border-color);">
       <div>
         <div class="flex items-center justify-between mb-4 px-1">
           <button type="button" onclick="toggleMainSidebar()" data-tooltip="Expandir ou recolher barra lateral" aria-label="Recolher ou expandir menu lateral" class="flex items-center gap-2.5 text-left group min-h-[36px]">
@@ -796,10 +796,7 @@
             </div>
           </button>
         </div>
-
-        <button type="button" onclick="startNewChat(event)" data-tooltip="Iniciar uma nova conversa limpa (Alta frequência)" class="w-full min-h-[38px] mb-4 py-2 px-3 rounded-xl border text-xs font-semibold flex items-center gap-2 hover:opacity-85 shadow-sm" style="background-color: var(--bg-card); border-color: var(--border-color);">
           <span class="text-base leading-none font-bold text-violet-600">+</span> <span class="sidebar-label">Nova conversa</span>
-        </button>
 
         <nav aria-label="Seções do aplicativo" class="flex flex-col gap-1">
           <button type="button" onclick="switchMainView('chat', event)" data-view="chat" data-tooltip="Agente Gemini, Function Calling e análise de arquivos" class="nav-main-btn active min-h-[38px] flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium">
@@ -831,7 +828,7 @@
 
       <!-- RODAPÉ: ENGRENAGEM DE CONFIGURAÇÕES + PERFIL DO USUÁRIO -->
       <div class="pt-3 border-t flex flex-col gap-1.5 relative" style="border-color: var(--border-color);">
-        <div id="gemini-settings-popover" role="menu" aria-label="Menu rápido de configurações" class="hidden absolute bottom-24 left-0 w-64 rounded-2xl border p-1.5 shadow-2xl z-50 ux-arc-enter" style="background-color: var(--bg-card); border-color: var(--border-color); color: var(--text-primary);">
+      <div id="gemini-settings-popover" role="menu" aria-label="Menu rápido de configurações" class="hidden fixed left-4 bottom-20 w-72 rounded-2xl border p-1.5 shadow-2xl z-50 ux-arc-enter" ...>
           <div class="relative">
             <button type="button" role="menuitem" onclick="toggleGeminiThemeSubmenu(event)" aria-expanded="false" id="gemini-theme-btn" class="w-full min-h-[38px] px-3 py-2.5 rounded-xl text-xs font-medium flex items-center justify-between hover:opacity-80 text-left">
               <span class="flex items-center gap-2.5">
@@ -914,7 +911,7 @@
     </aside>
 
     <!-- GAVETA DE HISTÓRICO DE CONVERSAS -->
-            <aside id="chat-history-column" aria-label="Notebooks e conversas recentes" class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r p-3.5 flex flex-col gap-3 select-none" style="background-color: var(--bg-sidebar); border-color: var(--border-color);">
+    <aside id="chat-history-column" aria-label="Notebooks e conversas recentes" class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r p-3.5 flex flex-col gap-3 select-none relative z-20" style="background-color: var(--bg-sidebar); border-color: var(--border-color);">
       <!-- Topo estilo Gemini: Nova conversa acima de Pesquisar conversas -->
       <div class="space-y-1.5">
         <div class="flex items-center justify-between gap-1.5">
