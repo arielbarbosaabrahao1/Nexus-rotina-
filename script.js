@@ -6143,16 +6143,178 @@ if (window.pdfjsLib) {
             </div>
           </div>
         `;
-      } else {
+            } else {
         area.innerHTML = `
-          <div class="space-y-4 text-xs leading-relaxed">
-            <h3 class="font-editorial text-2xl font-bold">LGPD e Termos de Uso</h3>
-            <div class="settings-card p-5 rounded-2xl border space-y-2" style="background-color: var(--bg-input); border-color: var(--border-color);">
-              <p><strong>Art. 11 (Dados Sensíveis):</strong> Informações de treino e nutrição são processadas exclusivamente mediante consentimento explícito e para fins educativos.</p>
-              <p><strong>Art. 18 (Direitos do Titular):</strong> Você pode exportar um backup completo ou excluir definitivamente sua conta na aba "Minha conta & LGPD".</p>
+          <div class="space-y-6 text-xs text-[#F8FAFC]">
+            <!-- Cabeçalho -->
+            <div class="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h3 class="font-editorial text-2xl font-bold text-[#F8FAFC]">LGPD e Termos de Uso</h3>
+                <p class="text-[#94A3B8] mt-1">Central jurídica: conheça seus direitos legais, condições de uso dos módulos e limites de responsabilidade.</p>
+              </div>
+              <button
+                type="button"
+                onclick="closeSettings(); openPrivacyPolicyModal();"
+                class="inline-flex items-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition"
+              >
+                ${getLucideSvg('file-text')}
+                <span>Política de Privacidade</span>
+              </button>
+            </div>
+
+            <!-- BLOCO 1: Proteção de Dados e Transparência -->
+            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-4">
+              <div class="flex items-start gap-3.5">
+                <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+                  ${getLucideSvg('scale')}
+                </div>
+                <div class="space-y-1">
+                  <h4 class="text-sm font-bold text-[#F8FAFC]">Proteção de dados e transparência</h4>
+                  <p class="text-[11px] text-[#94A3B8] leading-relaxed">
+                    O Nexus foi desenvolvido para oferecer uma experiência personalizada de organização e produtividade, respeitando a privacidade, a autonomia e os direitos dos usuários previstos na Lei Geral de Proteção de Dados (Lei nº 13.709/2018).
+                  </p>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1 border-t border-[#2A2F3A]">
+                <div class="pt-2 space-y-1">
+                  <span class="text-[11px] font-bold text-[#34D399] block">Proteção de dados</span>
+                  <p class="text-[11px] text-[#94A3B8] leading-snug">Informações protegidas por medidas técnicas de segurança e controle de acesso.</p>
+                </div>
+                <div class="pt-2 space-y-1">
+                  <span class="text-[11px] font-bold text-[#34D399] block">Controle do usuário</span>
+                  <p class="text-[11px] text-[#94A3B8] leading-snug">Possibilidade de consultar, exportar e gerenciar dados pessoais na conta.</p>
+                </div>
+                <div class="pt-2 space-y-1">
+                  <span class="text-[11px] font-bold text-[#34D399] block">Transparência</span>
+                  <p class="text-[11px] text-[#94A3B8] leading-snug">Informações claras sobre coleta, armazenamento e finalidade de uso.</p>
+                </div>
+                <div class="pt-2 space-y-1">
+                  <span class="text-[11px] font-bold text-[#34D399] block">Privacidade</span>
+                  <p class="text-[11px] text-[#94A3B8] leading-snug">Tratamento limitado às finalidades informadas, sem publicidade comportamental.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- BLOCO 2: Seus Direitos segundo a LGPD (Arts. 17, 18 e 20) -->
+            <div class="space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Seus Direitos segundo a LGPD (Arts. 17, 18 e 20)</h4>
+                <span class="text-[10px] text-[#64748B]">Clique em "Saiba mais" para ver como exercer</span>
+              </div>
+
+              <div id="lgpd-rights-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+              <div id="lgpd-right-detail-box" class="hidden rounded-2xl border border-[#10B981]/40 bg-[#14171D] p-4 space-y-2"></div>
+            </div>
+
+            <!-- BLOCO 3: Termos de Utilização dos Módulos do Nexus -->
+            <div class="space-y-2.5">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Termos de Utilização dos Módulos</h4>
+              <div id="lgpd-modules-accordion" class="space-y-2.5"></div>
+            </div>
+
+            <!-- BLOCO 4: Tratamento de Dados Pessoais Sensíveis (Art. 11) -->
+            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-3">
+              <div class="flex items-center gap-3">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
+                  ${getLucideSvg('heart-pulse')}
+                </div>
+                <div>
+                  <h4 class="text-sm font-bold text-[#F8FAFC]">Tratamento de Dados Pessoais Sensíveis (LGPD Art. 11)</h4>
+                  <p class="text-[11px] text-[#94A3B8]">Informações relacionadas à saúde, medidas corporais, dores e restrições alimentares.</p>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-[#94A3B8] leading-relaxed pt-1">
+                <div class="rounded-xl border border-[#2A2F3A] bg-[#1A1D24]/60 p-3.5 space-y-1">
+                  <p class="font-bold text-[#F8FAFC]">Quais dados e por que são utilizados</p>
+                  <p>Incluem restrições alimentares, alérgenos, condições clínicas informadas e dores articulares. São utilizados exclusivamente para adaptar sugestões educativas de treino e alimentação às suas restrições.</p>
+                </div>
+                <div class="rounded-xl border border-[#2A2F3A] bg-[#1A1D24]/60 p-3.5 space-y-1">
+                  <p class="font-bold text-[#F8FAFC]">Bases legais e exercício de direitos</p>
+                  <p>No Nexus, o preenchimento desses dados ocorre mediante consentimento específico e destacado (Art. 11, I), observadas também as demais hipóteses legais previstas na legislação. Você pode remover esses registros a qualquer momento na Agenda de Rotina.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- BLOCO 5: Documentos e Políticas -->
+            <div class="space-y-2.5">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Documentos e Políticas</h4>
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <button type="button" onclick="closeSettings(); openPrivacyPolicyModal();" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-1.5 transition">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Política de Privacidade</span>
+                    ${getLucideSvg('external-link')}
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8]">Como os dados pessoais são coletados, armazenados e protegidos.</p>
+                </button>
+
+                <button type="button" onclick="abrirDocumentoJuridicoResumo('termos')" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-1.5 transition">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Termos de Uso</span>
+                    ${getLucideSvg('file-text')}
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8]">Regras gerais, licença de uso e conduta na plataforma.</p>
+                </button>
+
+                <button type="button" onclick="closeSettings(); openPrivacyPolicyModal('cookies');" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-1.5 transition">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Política de Cookies</span>
+                    ${getLucideSvg('external-link')}
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8]">Utilização de cookies de sessão, CSRF e armazenamento local.</p>
+                </button>
+
+                <button type="button" onclick="abrirDocumentoJuridicoResumo('sensiveis')" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-1.5 transition">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Diretrizes de Dados Sensíveis</span>
+                    ${getLucideSvg('heart-pulse')}
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8]">Critérios de segurança para registros de treino e nutrição.</p>
+                </button>
+
+                <button type="button" onclick="abrirDocumentoJuridicoResumo('seguranca')" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-1.5 transition">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Práticas de Segurança</span>
+                    ${getLucideSvg('lock')}
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8]">Criptografia PBKDF2, sessões HttpOnly e controle de acesso.</p>
+                </button>
+
+                <button type="button" onclick="abrirDocumentoJuridicoResumo('ia')" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-1.5 transition">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Uso de Inteligência Artificial</span>
+                    ${getLucideSvg('message-square-text')}
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8]">Processamento com Gemini, Function Calling e supervisão humana.</p>
+                </button>
+              </div>
+
+              <div id="lgpd-doc-reader-box" class="hidden rounded-2xl border border-[#10B981]/40 bg-[#14171D] p-4 space-y-2"></div>
+            </div>
+
+            <!-- BLOCO 6: Responsabilidade e Limitações -->
+            <div class="rounded-2xl border border-amber-500/30 bg-amber-950/10 p-5 space-y-3">
+              <div class="flex items-center gap-3">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15">
+                  ${getLucideSvg('alert-triangle')}
+                </div>
+                <div>
+                  <h4 class="text-sm font-bold text-[#F8FAFC]">Responsabilidade e Limitações do Serviço</h4>
+                  <p class="text-[11px] text-[#94A3B8]">Leia com atenção antes de tomar decisões baseadas nas ferramentas do aplicativo.</p>
+                </div>
+              </div>
+
+              <ul class="space-y-1.5 text-[11px] text-[#CBD5E1] leading-relaxed pl-1">
+                <li>• <strong>Saúde e Bem-estar:</strong> O Nexus não substitui médicos, psicólogos, nutricionistas (CRN) ou profissionais de Educação Física (CREF).</li>
+                <li>• <strong>Inteligência Artificial:</strong> As respostas do Agente Gemini são automatizadas e podem apresentar imprecisões ou informações incompletas.</li>
+                <li>• <strong>Controle Financeiro:</strong> O usuário deve conferir todos os valores, faturas e limites cadastrados; o sistema não substitui orientação financeira ou contábil.</li>
+                <li>• <strong>Autonomia e Veracidade:</strong> Recomendações automatizadas não constituem decisões profissionais, sendo o usuário responsável pela exatidão das informações inseridas.</li>
+              </ul>
             </div>
           </div>
         `;
+        inicializarCentralJuridicaLgpd();
       }
     }
 
@@ -8039,6 +8201,13 @@ if (window.pdfjsLib) {
       'download': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>`,
       'pencil': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>`,
       'trash-2': `<svg class="w-4 h-4 text-red-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>`,
+          'scale': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></svg>`,
+      'check-circle': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`,
+      'chevron-down': `<svg class="w-4 h-4 text-[#94A3B8] transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+      'alert-triangle': `<svg class="w-[21px] h-[21px] text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>`,
+      'folder-kanban': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/><path d="M8 10v4"/><path d="M12 10v2"/><path d="M16 10v6"/></svg>`,
+      'external-link': `<svg class="w-3.5 h-3.5 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>`,
+      'lock': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`
     };
 
     function getLucideSvg(name) {
@@ -8335,4 +8504,247 @@ if (window.pdfjsLib) {
         return;
       }
       switchSettingsTab('privacidade');
+    }
+        // =========================================================================
+    // 22. CENTRAL JURÍDICA: DIREITOS LGPD (ARTS. 17, 18 E 20) & TERMOS POR MÓDULO
+    // =========================================================================
+    const DIREITOS_LGPD_NEXUS = [
+      {
+        id: 'confirmacao',
+        titulo: 'Confirmação',
+        resumo: 'Saber se seus dados estão sendo tratados.',
+        artigo: 'Art. 18, I — LGPD',
+        explicacao: 'Você tem o direito de confirmar a existência de tratamento de dados pessoais vinculados à sua conta, tanto no armazenamento local do navegador quanto no servidor autenticado.',
+        acaoLabel: 'Ver visão geral dos dados',
+        acaoJs: "switchSettingsTab('privacidade');"
+      },
+      {
+        id: 'acesso',
+        titulo: 'Acesso',
+        resumo: 'Consultar seus dados pessoais.',
+        artigo: 'Art. 18, II — LGPD',
+        explicacao: 'Você pode consultar diretamente nos módulos do aplicativo (Minha Conta, Agenda de Rotina, Projetos e Faturas) todas as informações cadastradas em seu perfil.',
+        acaoLabel: 'Ir para Minha conta & LGPD',
+        acaoJs: "switchSettingsTab('conta');"
+      },
+      {
+        id: 'correcao',
+        titulo: 'Correção',
+        resumo: 'Solicitar correção de informações incorretas.',
+        artigo: 'Art. 18, III — LGPD',
+        explicacao: 'Caso algum dado esteja incompleto, inexato ou desatualizado, você pode editá-lo diretamente no aplicativo (nome de exibição, hábitos, projetos ou lançamentos financeiros).',
+        acaoLabel: 'Editar perfil agora',
+        acaoJs: "switchSettingsTab('conta'); setTimeout(() => editCurrentUserNamePrompt(), 120);"
+      },
+      {
+        id: 'anonimizacao',
+        titulo: 'Anonimização',
+        resumo: 'Bloqueio ou eliminação de dados excessivos.',
+        artigo: 'Art. 18, IV — LGPD',
+        explicacao: 'Quando aplicável, você pode solicitar ou realizar o bloqueio ou remoção de registros desnecessários ou tratados em desconformidade com a finalidade informada.',
+        acaoLabel: 'Gerenciar categorias de dados',
+        acaoJs: "switchSettingsTab('privacidade');"
+      },
+      {
+        id: 'eliminacao',
+        titulo: 'Eliminação',
+        resumo: 'Solicitar exclusão nas hipóteses legais.',
+        artigo: 'Art. 18, VI — LGPD',
+        explicacao: 'Você pode excluir registros individuais (conversas, hábitos, planos de saúde) ou solicitar a exclusão definitiva da sua conta e dados locais, ressalvadas hipóteses legais de guarda.',
+        acaoLabel: 'Ir para Zona de Perigo',
+        acaoJs: "switchSettingsTab('conta');"
+      },
+      {
+        id: 'portabilidade',
+        titulo: 'Portabilidade',
+        resumo: 'Transferência estruturada dos seus dados.',
+        artigo: 'Art. 18, V — LGPD',
+        explicacao: 'O Nexus oferece exportação estruturada em formato JSON para backup e transferência pessoal, observadas as normas técnicas aplicáveis e a proteção de segredos comerciais.',
+        acaoLabel: 'Exportar backup (.json)',
+        acaoJs: "exportUserBackupJSON();"
+      },
+      {
+        id: 'revogacao',
+        titulo: 'Revogação',
+        resumo: 'Revogar consentimentos a qualquer momento.',
+        artigo: 'Art. 18, IX — LGPD',
+        explicacao: 'Quando o tratamento utilizar o consentimento como base legal (como cookies opcionais ou dados sensíveis de saúde), você pode revogá-lo de forma gratuita e facilitada.',
+        acaoLabel: 'Gerenciar consentimentos',
+        acaoJs: "switchSettingsTab('privacidade');"
+      },
+      {
+        id: 'informacao',
+        titulo: 'Informação',
+        resumo: 'Saber com quem os dados são compartilhados.',
+        artigo: 'Art. 18, VII e VIII — LGPD',
+        explicacao: 'Você tem direito a informações claras sobre entidades públicas e privadas com as quais o controlador realiza uso compartilhado de dados (como o provedor da API de IA durante o chat) e sobre as consequências de não consentir.',
+        acaoLabel: 'Ver integrações',
+        acaoJs: "switchSettingsTab('privacidade');"
+      }
+    ];
+
+    const TERMOS_MODULOS_NEXUS = [
+      {
+        id: 'mod-produtividade',
+        titulo: 'Projetos e Produtividade (Agenda, Hábitos e Relatórios)',
+        icone: 'folder-kanban',
+        itens: [
+          'O usuário é responsável pelo conteúdo dos hábitos, tarefas, projetos e anotações cadastrados na plataforma.',
+          'Os relatórios analíticos e indicadores de Streak refletem exclusivamente os registros marcados pelo próprio usuário.',
+          'A disponibilidade da sincronização depende de conexão com a internet e do funcionamento regular dos serviços de hospedagem e banco de dados.'
+        ]
+      },
+      {
+        id: 'mod-saude',
+        titulo: 'Saúde e Bem-estar (Treino & Sugestão Nutricional)',
+        icone: 'heart-pulse',
+        itens: [
+          'As sugestões de exercícios, cargas e distribuição alimentar possuem caráter estritamente educativo e organizacional.',
+          'Embora existam filtros para alérgenos e adaptações para dores articulares, o algoritmo não realiza avaliação clínica individualizada.',
+          'O uso deste módulo não substitui consulta, diagnóstico ou prescrição de médicos, nutricionistas (CRN) ou profissionais de Educação Física (CREF).'
+        ]
+      },
+      {
+        id: 'mod-financeiro',
+        titulo: 'Gestão Financeira (Faturas e Gastos)',
+        icone: 'credit-card',
+        itens: [
+          'Destina-se exclusivamente ao controle pessoal e manual de despesas, assinaturas e limites mensais.',
+          'O usuário é integralmente responsável pela conferência e precisão dos valores lançados; o sistema não realiza integração bancária oficial nem auditoria contábil.',
+          'Não insira números completos de cartão de crédito, códigos de segurança (CVV) ou senhas bancárias em nenhum campo do aplicativo.'
+        ]
+      },
+      {
+        id: 'mod-gemini',
+        titulo: 'Agente Gemini (IA Generativa e Function Calling)',
+        icone: 'message-square-text',
+        itens: [
+          'As mensagens e trechos de documentos anexados (PDF, DOCX, TXT) são processados por modelos de linguagem para gerar respostas contextuais.',
+          'Ações que alteram sua rotina ou lançamentos exigem autorização explícita por meio do Cartão de Confirmação.',
+          'Modelos de inteligência artificial podem gerar respostas imprecisas ou desatualizadas; valide sempre informações críticas antes de agir.'
+        ]
+      }
+    ];
+
+    function inicializarCentralJuridicaLgpd() {
+      const rightsGrid = document.getElementById('lgpd-rights-grid');
+      const modulesBox = document.getElementById('lgpd-modules-accordion');
+
+      if (rightsGrid) {
+        rightsGrid.innerHTML = DIREITOS_LGPD_NEXUS.map(dir => `
+          <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-3.5 flex flex-col justify-between gap-2.5">
+            <div class="space-y-1">
+              <div class="flex items-center gap-1.5">
+                ${getLucideSvg('check-circle')}
+                <h5 class="text-xs font-bold text-[#F8FAFC]">${escapeHtml(dir.titulo)}</h5>
+              </div>
+              <p class="text-[11px] text-[#94A3B8] leading-snug">${escapeHtml(dir.resumo)}</p>
+            </div>
+            <button
+              type="button"
+              onclick="mostrarDetalheDireitoLgpd('${dir.id}')"
+              class="self-start text-[11px] font-semibold text-[#34D399] hover:underline"
+            >
+              Saiba mais
+            </button>
+          </div>
+        `).join('');
+      }
+
+      if (modulesBox) {
+        modulesBox.innerHTML = TERMOS_MODULOS_NEXUS.map((mod, idx) => `
+          <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] overflow-hidden">
+            <button
+              type="button"
+              onclick="alternarModuloTermosLgpd('${mod.id}')"
+              aria-expanded="${idx === 0 ? 'true' : 'false'}"
+              class="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#1A1D24]/60 transition"
+            >
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="shrink-0">${getLucideSvg(mod.icone)}</span>
+                <span class="text-xs font-bold text-[#F8FAFC] truncate">${escapeHtml(mod.titulo)}</span>
+              </div>
+              <span id="chev-${mod.id}" class="shrink-0 ${idx === 0 ? 'rotate-180' : ''} transition-transform duration-200">
+                ${getLucideSvg('chevron-down')}
+              </span>
+            </button>
+            <div id="body-${mod.id}" class="${idx === 0 ? '' : 'hidden'} px-4 pb-4 pt-1 border-t border-[#2A2F3A]">
+              <ul class="space-y-1.5 text-[11px] text-[#94A3B8] leading-relaxed pt-2">
+                ${mod.itens.map(item => `<li>• ${escapeHtml(item)}</li>`).join('')}
+              </ul>
+            </div>
+          </div>
+        `).join('');
+      }
+    }
+
+    function mostrarDetalheDireitoLgpd(id) {
+      const box = document.getElementById('lgpd-right-detail-box');
+      const dir = DIREITOS_LGPD_NEXUS.find(d => d.id === id);
+      if (!box || !dir) return;
+
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h5 class="text-xs font-bold text-[#34D399]">Direito de ${escapeHtml(dir.titulo)}</h5>
+            <span class="rounded-md bg-[#172B27] px-2 py-0.5 text-[10px] font-semibold text-[#34D399]">${escapeHtml(dir.artigo)}</span>
+          </div>
+          <button type="button" onclick="document.getElementById('lgpd-right-detail-box').classList.add('hidden')" class="text-[11px] text-[#94A3B8] hover:text-[#F8FAFC]">Fechar ✕</button>
+        </div>
+        <p class="text-[11px] text-[#CBD5E1] leading-relaxed">${escapeHtml(dir.explicacao)}</p>
+        ${dir.acaoLabel ? `
+          <div class="pt-1">
+            <button type="button" onclick="${dir.acaoJs}" class="inline-flex items-center gap-1.5 rounded-xl border border-[#10B981]/40 bg-[#172B27] hover:bg-[#10B981] px-3 py-1.5 text-[11px] font-bold text-[#34D399] hover:text-[#0F1115] transition">
+              <span>${escapeHtml(dir.acaoLabel)}</span>
+              <span>→</span>
+            </button>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    function alternarModuloTermosLgpd(modId) {
+      const body = document.getElementById(`body-${modId}`);
+      const chev = document.getElementById(`chev-${modId}`);
+      if (!body) return;
+      const willOpen = body.classList.contains('hidden');
+      body.classList.toggle('hidden', !willOpen);
+      if (chev) chev.classList.toggle('rotate-180', willOpen);
+    }
+
+    function abrirDocumentoJuridicoResumo(tipo) {
+      const box = document.getElementById('lgpd-doc-reader-box');
+      if (!box) return;
+
+      const docs = {
+        termos: {
+          titulo: 'Resumo dos Termos de Uso do Nexus',
+          texto: 'O acesso ao Nexus é pessoal e intransferível. O usuário compromete-se a utilizar a plataforma de forma lícita, sem tentar contornar limites técnicos, injetar comandos maliciosos ou inserir dados sensíveis de terceiros sem base legal. As funcionalidades podem passar por atualizações contínuas para melhoria de segurança e acessibilidade.'
+        },
+        sensiveis: {
+          titulo: 'Diretrizes de Tratamento de Dados Sensíveis (Art. 11)',
+          texto: 'Os dados de saúde e nutrição são coletados exclusivamente quando o usuário opta por utilizar os geradores educativos na Agenda de Rotina, mediante consentimento destacado. Esses dados não são utilizados para tomada de decisão automatizada com efeitos jurídicos nem compartilhados com terceiros.'
+        },
+        seguranca: {
+          titulo: 'Práticas Técnicas de Segurança da Informação',
+          texto: 'O Nexus adota derivação criptográfica PBKDF2 (600.000 iterações SHA-256) com salt exclusivo para credenciais locais, cookies de sessão com flags de segurança e proteção contra CSRF nas rotas de API. Recomenda-se manter o navegador atualizado e não compartilhar seu dispositivo desbloqueado.'
+        },
+        ia: {
+          titulo: 'Política de Uso de Inteligência Artificial (Google Gemini)',
+          texto: 'Ao interagir com o chat, o prompt e o contexto mínimo necessário são enviados ao servidor para processamento pelo modelo Gemini. O mecanismo de Function Calling opera sob governança humana: nenhuma alteração na agenda ou nos gastos é gravada sem confirmação explícita do usuário.'
+        }
+      };
+
+      const doc = docs[tipo];
+      if (!doc) return;
+
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <h5 class="text-xs font-bold text-[#34D399]">${escapeHtml(doc.titulo)}</h5>
+          <button type="button" onclick="document.getElementById('lgpd-doc-reader-box').classList.add('hidden')" class="text-[11px] text-[#94A3B8] hover:text-[#F8FAFC]">Fechar ✕</button>
+        </div>
+        <p class="text-[11px] text-[#CBD5E1] leading-relaxed">${escapeHtml(doc.texto)}</p>
+      `;
     }
