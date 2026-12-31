@@ -5602,35 +5602,185 @@ if (window.pdfjsLib) {
             </div>
           </form>
         `;
-      } else if (tab === 'acessibilidade') {
-        area.innerHTML = `
-          <div class="space-y-5 text-xs">
-            <div>
-              <h3 class="font-editorial text-2xl font-bold">Acessibilidade Inclusiva</h3>
-              <p class="opacity-75 mt-0.5">Personalize conforto visual, leitura, voz e suporte em Libras.</p>
+           } else if (tab === 'acessibilidade') {
+        const renderToggleSwitch = (id, label, description, checked, onChangeCode) => `
+          <div class="py-3.5 flex items-center justify-between gap-4">
+            <div class="min-w-0 flex-1">
+              <label for="${id}" class="text-[13px] font-semibold text-[#F8FAFC] cursor-pointer block leading-snug">
+                ${label}
+              </label>
+              <p class="text-[11px] text-[#94A3B8] mt-0.5 leading-relaxed">
+                ${description}
+              </p>
             </div>
-            <div class="settings-card p-5 rounded-2xl border space-y-4" style="background-color: var(--bg-input); border-color: var(--border-color);">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-semibold">Paleta de cores</span>
-                <select onchange="prefs.palette=this.value; prefs.highContrast=false; savePrefs();" class="p-2 rounded-xl border" style="background-color: var(--bg-card); border-color: var(--border-color); color: var(--text-primary);">
-                  <option value="padrao" ${prefs.palette==='padrao'?'selected':''}>Padrão Claro</option>
-                  <option value="escuro" ${prefs.palette==='escuro'?'selected':''}>Modo Escuro</option>
-                  <option value="suave" ${prefs.palette==='suave'?'selected':''}>Verde Suave</option>
-                  <option value="sepia" ${prefs.palette==='sepia'?'selected':''}>Sépia Calmo</option>
-                </select>
+            <button
+              id="${id}"
+              type="button"
+              role="switch"
+              aria-checked="${checked}"
+              aria-label="${label}"
+              onclick="${onChangeCode}"
+              class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#10B981] focus:ring-offset-2 focus:ring-offset-[#14171D] ${
+                checked ? 'bg-[#10B981]' : 'bg-[#2A2F3A] hover:bg-[#343B49]'
+              }"
+            >
+              <span
+                aria-hidden="true"
+                class="pointer-events-none inline-block h-5 w-5 transform rounded-full shadow-md ring-0 transition duration-200 ease-in-out ${
+                  checked ? 'translate-x-5 bg-white' : 'translate-x-0 bg-[#CBD5E1]'
+                }"
+              ></span>
+            </button>
+          </div>
+        `;
+
+        area.innerHTML = `
+          <div class="space-y-5 text-xs text-[#F8FAFC]">
+            <!-- Cabeçalho -->
+            <div>
+              <h3 class="font-editorial text-2xl font-bold text-[#F8FAFC]">Acessibilidade Inclusiva</h3>
+              <p class="text-[#94A3B8] mt-1">Personalize conforto visual, leitura, voz e suporte em Libras.</p>
+            </div>
+
+            <!-- 1. Aparência e Leitura -->
+            <div class="space-y-2">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Aparência e Leitura</h4>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] px-5 py-1 divide-y divide-[#2A2F3A]">
+                <!-- Paleta de cores -->
+                <div class="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <label for="acc-palette-select" class="text-[13px] font-semibold text-[#F8FAFC] block">Paleta de cores</label>
+                    <p class="text-[11px] text-[#94A3B8] mt-0.5">Escolha o esquema de cores mais confortável para seus olhos.</p>
+                  </div>
+                  <select
+                    id="acc-palette-select"
+                    onchange="prefs.palette=this.value; prefs.highContrast=false; savePrefs(); switchSettingsTab('acessibilidade');"
+                    class="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs font-medium text-[#F8FAFC] outline-none focus:border-[#10B981] cursor-pointer"
+                  >
+                    <option value="padrao" ${prefs.palette === 'padrao' && !prefs.highContrast ? 'selected' : ''}>Padrão Claro</option>
+                    <option value="escuro" ${prefs.palette === 'escuro' && !prefs.highContrast ? 'selected' : ''}>Modo Escuro</option>
+                    <option value="suave" ${prefs.palette === 'suave' && !prefs.highContrast ? 'selected' : ''}>Verde Suave</option>
+                    <option value="sepia" ${prefs.palette === 'sepia' && !prefs.highContrast ? 'selected' : ''}>Sépia Calmo</option>
+                  </select>
+                </div>
+
+                <!-- Tamanho da fonte -->
+                <div class="py-3.5 space-y-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <div>
+                      <label for="acc-font-range" class="text-[13px] font-semibold text-[#F8FAFC] block">Tamanho da fonte</label>
+                      <p class="text-[11px] text-[#94A3B8] mt-0.5">Ajusta a escala dos textos em toda a interface.</p>
+                    </div>
+                    <span id="acc-font-scale-badge" class="px-2.5 py-0.5 rounded-md bg-[#1A1D24] border border-[#2A2F3A] font-mono text-xs font-bold text-[#34D399]">
+                      ${Math.round(prefs.fontScale * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="acc-font-range"
+                    type="range"
+                    min="0.85"
+                    max="1.35"
+                    step="0.05"
+                    value="${prefs.fontScale}"
+                    oninput="prefs.fontScale=Number(this.value); const b=document.getElementById('acc-font-scale-badge'); if(b) b.textContent=Math.round(this.value*100)+'%'; savePrefs();"
+                    class="w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-[#2A2F3A] accent-[#10B981]"
+                  />
+                </div>
+
+                ${renderToggleSwitch(
+                  'sw-high-contrast',
+                  'Alto contraste',
+                  'Aumenta a distinção entre textos, elementos e fundos.',
+                  prefs.highContrast,
+                  "toggleAccessibilityPref('highContrast')"
+                )}
+
+                ${renderToggleSwitch(
+                  'sw-dyslexia',
+                  'Fonte para dislexia',
+                  'Utiliza uma tipografia alternativa (Lexend) para facilitar a leitura.',
+                  prefs.dyslexiaFont,
+                  "toggleAccessibilityPref('dyslexiaFont')"
+                )}
               </div>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="font-semibold">Tamanho da fonte (${Math.round(prefs.fontScale*100)}%)</span>
-                <input type="range" min="0.85" max="1.35" step="0.05" value="${prefs.fontScale}" oninput="prefs.fontScale=Number(this.value); savePrefs();" />
+            </div>
+
+            <!-- 2. Conforto Visual e Concentração -->
+            <div class="space-y-2">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Conforto Visual e Concentração</h4>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] px-5 py-1 divide-y divide-[#2A2F3A]">
+                ${renderToggleSwitch(
+                  'sw-reading-ruler',
+                  'Régua de leitura',
+                  'Adiciona uma guia horizontal para acompanhar a linha durante a leitura.',
+                  prefs.readingRuler,
+                  "toggleAccessibilityPref('readingRuler')"
+                )}
+
+                ${renderToggleSwitch(
+                  'sw-reading-mask',
+                  'Máscara de foco',
+                  'Destaca a área ativa e escurece o restante da tela para evitar distrações.',
+                  prefs.readingMask,
+                  "toggleAccessibilityPref('readingMask')"
+                )}
+
+                ${renderToggleSwitch(
+                  'sw-calm-mode',
+                  'Modo calmo (Sem animações)',
+                  'Reduz transições e movimentos visuais para maior foco e conforto sensorial.',
+                  prefs.calmMode,
+                  "toggleAccessibilityPref('calmMode')"
+                )}
               </div>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Alto Contraste</span><input type="checkbox" ${prefs.highContrast?'checked':''} onchange="prefs.highContrast=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Fonte para Dislexia</span><input type="checkbox" ${prefs.dyslexiaFont?'checked':''} onchange="prefs.dyslexiaFont=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Régua de Leitura</span><input type="checkbox" ${prefs.readingRuler?'checked':''} onchange="prefs.readingRuler=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Máscara de Foco</span><input type="checkbox" ${prefs.readingMask?'checked':''} onchange="prefs.readingMask=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Modo Calmo (Sem animações)</span><input type="checkbox" ${prefs.calmMode?'checked':''} onchange="prefs.calmMode=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitor de Interface por Clique e Foco (Deficiência Visual)</span><input type="checkbox" ${prefs.screenReaderAssist?'checked':''} onchange="prefs.screenReaderAssist=this.checked; savePrefs(); if(this.checked) speakInterfaceElement('Leitor de interface ativado. Clique ou navegue com Tab para ouvir cada elemento.');" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Leitura em voz alta automática (TTS)</span><input type="checkbox" ${prefs.ttsEnabled?'checked':''} onchange="toggleAutoTtsPreference(this.checked)" class="w-4 h-4 accent-[#10B981]" /></label>
-              <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold">Tradutor VLibras (Libras)</span><input type="checkbox" ${prefs.vlibrasEnabled?'checked':''} onchange="prefs.vlibrasEnabled=this.checked; savePrefs();" class="w-4 h-4 accent-[#10B981]" /></label>
+            </div>
+
+            <!-- 3. Assistência e Leitura por Voz -->
+            <div class="space-y-2">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Assistência e Leitura por Voz</h4>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] px-5 py-1 divide-y divide-[#2A2F3A]">
+                ${renderToggleSwitch(
+                  'sw-screen-reader',
+                  'Leitor de interface por clique e foco',
+                  'Retorno por áudio ao clicar ou navegar com Tab pelos elementos da tela.',
+                  prefs.screenReaderAssist,
+                  "toggleAccessibilityPref('screenReaderAssist')"
+                )}
+
+                ${renderToggleSwitch(
+                  'sw-tts-auto',
+                  'Leitura em voz alta automática (TTS)',
+                  'Sintetiza em áudio as respostas do chat automaticamente.',
+                  prefs.ttsEnabled,
+                  "toggleAutoTtsPreference(!prefs.ttsEnabled); switchSettingsTab('acessibilidade');"
+                )}
+              </div>
+            </div>
+
+            <!-- 4. Acessibilidade Comunicacional -->
+            <div class="space-y-2">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Acessibilidade Comunicacional</h4>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] px-5 py-1">
+                ${renderToggleSwitch(
+                  'sw-vlibras',
+                  'Tradutor VLibras (Libras)',
+                  'Exibe intérprete virtual de Língua Brasileira de Sinais na interface.',
+                  prefs.vlibrasEnabled,
+                  "toggleAccessibilityPref('vlibrasEnabled')"
+                )}
+              </div>
+            </div>
+
+            <!-- Rodapé com Restaurar padrões -->
+            <div class="pt-1 flex items-center justify-between gap-3">
+              <span class="text-[11px] text-[#64748B]">As alterações são salvas automaticamente.</span>
+              <button
+                type="button"
+                onclick="resetAccessibilityPrefs()"
+                class="min-h-[36px] px-4 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition"
+              >
+                Restaurar padrões
+              </button>
             </div>
           </div>
         `;
@@ -5697,6 +5847,26 @@ if (window.pdfjsLib) {
       } else {
         showToast('Leitura automática desativada.', null, 'info');
       }
+    }
+
+        function toggleAccessibilityPref(key) {
+      prefs[key] = !prefs[key];
+      if (key === 'highContrast' && prefs.highContrast) {
+        // Evita conflito visual ao ativar alto contraste
+      }
+      savePrefs();
+      if (key === 'screenReaderAssist' && prefs.screenReaderAssist) {
+        speakInterfaceElement('Leitor de interface ativado. Clique ou navegue com Tab para ouvir cada elemento.');
+      }
+      switchSettingsTab('acessibilidade');
+    }
+
+    function resetAccessibilityPrefs() {
+      const keepConsent = prefs.cookieConsent;
+      prefs = { ...DEFAULT_PREFS, cookieConsent: keepConsent };
+      savePrefs();
+      switchSettingsTab('acessibilidade');
+      showToast('Configurações de acessibilidade restauradas para o padrão.', null, 'info');
     }
 
     // =========================================================================
