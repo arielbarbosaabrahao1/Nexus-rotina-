@@ -5794,14 +5794,14 @@ if (window.pdfjsLib) {
                 <p class="text-[#94A3B8] mt-1">Encontre explicações, aprenda a utilizar as ferramentas e descubra tudo o que o Nexus pode fazer.</p>
               </div>
               <button type="button" onclick="closeSettings(); openTutorial();" class="inline-flex items-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
-                <i data-lucide="circle-play" class="w-4 h-4 text-[#10B981]"></i>
+                ${getLucideSvg('circle-play')}
                 <span>Rever Tutorial Interativo</span>
               </button>
             </div>
 
             <!-- Barra de Pesquisa Inteligente -->
             <div class="relative">
-              <i data-lucide="search" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#94A3B8]"></i>
+              <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2">${getLucideSvg('search')}</span>
               <input
                 id="help-search-input"
                 type="text"
@@ -5821,7 +5821,7 @@ if (window.pdfjsLib) {
               <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-3">
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2">
-                    <i data-lucide="book-text" class="w-4 h-4 text-[#10B981]"></i>
+                    ${getLucideSvg('book-text')}
                     <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#F8FAFC]">Dicionário Nexus</h4>
                   </div>
                   <button type="button" onclick="abrirDicionario('Todos')" class="text-[11px] font-semibold text-[#34D399] hover:underline">
@@ -5838,7 +5838,7 @@ if (window.pdfjsLib) {
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
                   <button type="button" onclick="voltarParaAjudaHome()" class="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
-                    <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-[#10B981]"></i>
+                    ${getLucideSvg('arrow-left')}
                     <span>Voltar</span>
                   </button>
                   <div id="help-category-header" class="flex items-center gap-3"></div>
@@ -5852,12 +5852,12 @@ if (window.pdfjsLib) {
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
                   <button type="button" onclick="voltarParaAjudaHome()" class="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
-                    <i data-lucide="arrow-left" class="w-3.5 h-3.5 text-[#10B981]"></i>
+                    ${getLucideSvg('arrow-left')}
                     <span>Voltar</span>
                   </button>
                   <div>
                     <div class="flex items-center gap-2">
-                      <i data-lucide="book-text" class="w-4 h-4 text-[#10B981]"></i>
+                      ${getLucideSvg('book-text')}
                       <h4 class="text-sm font-bold text-[#F8FAFC]">Dicionário Nexus — Glossário Técnico</h4>
                     </div>
                     <p class="text-[11px] text-[#94A3B8]">Consulte o significado e a aplicação de termos técnicos no aplicativo.</p>
@@ -5873,7 +5873,7 @@ if (window.pdfjsLib) {
             <div class="border-t border-[#2A2F3A] pt-4">
               <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
-                  <i data-lucide="circle-help" class="w-4 h-4 text-[#10B981] shrink-0"></i>
+                  ${getLucideSvg('circle-help')}
                   <span>Ainda precisa de ajuda? Consulte as perguntas frequentes ou envie feedback.</span>
                 </div>
                 <button type="button" onclick="closeSettings(); goToLanding(); setTimeout(() => document.getElementById('landing-faq-list')?.scrollIntoView({ behavior: 'smooth' }), 150);" class="min-h-[34px] px-3.5 py-1.5 rounded-xl border border-[#10B981]/40 bg-[#172B27] hover:bg-[#10B981] text-[#34D399] hover:text-[#0F1115] text-xs font-bold transition">
@@ -7772,6 +7772,24 @@ if (window.pdfjsLib) {
 
     let termoAtivoDicionarioNexus = 'Todos';
 
+        const LUCIDE_SVGS_NEXUS = {
+      'book-open': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`,
+      'message-square-text': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M13 8H7"/><path d="M17 12H7"/></svg>`,
+      'calendar-check': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/></svg>`,
+      'heart-pulse': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M3.22 12H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"/></svg>`,
+      'accessibility': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="16" cy="4" r="1"/><path d="m18 19 1-7-6 1"/><path d="m5 8 3-3 5.5 3-2.36 3.5"/><path d="M4.24 14.5a5 5 0 0 0 6.88 6"/><path d="M13.76 17.5a5 5 0 0 0-6.88-6"/></svg>`,
+      'shield-check': `<svg class="w-[21px] h-[21px] text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>`,
+      'circle-play': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>`,
+      'search': `<svg class="w-4 h-4 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
+      'book-text': `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/><path d="M8 11h8"/><path d="M8 7h6"/></svg>`,
+      'circle-help': `<svg class="w-4 h-4 text-[#10B981] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>`,
+      'arrow-left': `<svg class="w-3.5 h-3.5 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`
+    };
+
+    function getLucideSvg(name) {
+      return LUCIDE_SVGS_NEXUS[name] || '';
+    }
+
     function inicializarAjudaEDicionario() {
       const grid = document.getElementById('help-categories-grid');
       const pills = document.getElementById('dictionary-pills-preview');
@@ -7779,7 +7797,7 @@ if (window.pdfjsLib) {
         grid.innerHTML = CATEGORIAS_CONHECIMENTO_NEXUS.map(cat => `
           <button type="button" onclick="abrirCategoriaConhecimento('${cat.id}')" class="flex items-start gap-4 rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981]/60 p-5 text-left transition">
             <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
-              <i data-lucide="${cat.icone}" class="w-[21px] h-[21px] text-[#10B981]" stroke-width="1.8"></i>
+          ${getLucideSvg(cat.icone)}
             </div>
             <div class="space-y-1.5">
               <h5 class="text-sm font-bold text-[#F8FAFC]">${escapeHtml(cat.titulo)}</h5>
@@ -7816,7 +7834,7 @@ if (window.pdfjsLib) {
       if (header) {
         header.innerHTML = `
           <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
-            <i data-lucide="${cat.icone}" class="w-5 h-5 text-[#10B981]" stroke-width="1.8"></i>
+         ${getLucideSvg(cat.icone)}
           </div>
           <div>
             <h4 class="text-sm font-bold text-[#F8FAFC]">${escapeHtml(cat.titulo)}</h4>
