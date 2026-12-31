@@ -174,7 +174,7 @@ if (window.pdfjsLib) {
       }
     }
 
-          function loadBackendConfig() {
+             function loadBackendConfig() {
       const defaults = {
         chatEndpoint: '/api/chat',
         inviteCode: '',
@@ -183,7 +183,7 @@ if (window.pdfjsLib) {
         useRoutineContext: true
       };
       try {
-        const saved = JSON.parse(localStorage.getItem(NEXUS_BACKEND_KEY) || '{}');
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_GEMINI_BACKEND) || '{}');
         return {
           ...defaults,
           ...saved,
@@ -2140,8 +2140,7 @@ if (window.pdfjsLib) {
       }
     }
 
-    async function handleLogout() {
-      const endpointUrl = backendConfig.chatEndpoint || '/api/chat';
+      async function handleLogout() {
       if (window.location.protocol.startsWith('http')) {
         try {
           await fetch(OAUTH_ENDPOINTS.logout, { method: 'POST', credentials: 'include' });
@@ -4784,11 +4783,12 @@ if (window.pdfjsLib) {
       const st = getCompletionStatsForDate(user, activeDateStr);
       const activeProj = conv.projectId ? user.projects.find(p => p.id === conv.projectId) : null;
 
-      const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-      if (isHttpOrigin && backendConfig.chatEndpoint) {
+            const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      const endpointUrl = backendConfig.chatEndpoint || '/api/chat';
+      if (isHttpOrigin && endpointUrl) {
         try {
           activeChatAbortController = new AbortController();
-                    const useRoutine = backendConfig.useRoutineContext !== false;
+          const useRoutine = backendConfig.useRoutineContext !== false;
           const routineSummary = useRoutine
             ? ((user.routines || [])
                 .map(r => `- ${r.time}${r.endTime ? `-${r.endTime}` : ''}: ${r.title}`)
@@ -4800,19 +4800,20 @@ if (window.pdfjsLib) {
             text: m.content
           }));
 
+          const activeCsrf = user?.csrfToken || nexusCsrfToken || '';
           const res = await fetch(endpointUrl, {
             method: 'POST',
             credentials: 'include',
             headers: {
-            'Content-Type': 'application/json',
-            ...(csrfToken ? { 'x-csrf-token': csrfToken } : {})
+              'Content-Type': 'application/json',
+              ...(activeCsrf ? { 'x-csrf-token': activeCsrf } : {})
             },
             signal: activeChatAbortController.signal,
             body: JSON.stringify({
-              model: backendConfig.model || 'gemini-3.5-flash-lite',
+              model: backendConfig.model || 'gemini-2.5-flash',
               messages: formattedMessages,
               context: {
-              responseStyle: backendConfig.responseStyle || 'equilibrado',
+                responseStyle: backendConfig.responseStyle || 'equilibrado',
                 userName: user.name,
                 activeDate: activeDateStr,
                 completionPercentage: st.pct,
@@ -4821,7 +4822,7 @@ if (window.pdfjsLib) {
                 hardDayModeActive: isHardDayModeActive,
                 routineSummary,
                 activeProject: activeProj ? { name: activeProj.name, instructions: activeProj.instructions } : null,
-                 documentContext: attachment?.extractedText
+                documentContext: attachment?.extractedText
                   ? { fileName: attachment.name, kind: attachment.type || 'documento', content: attachment.extractedText.slice(0, 250000) }
                   : (lastAnalyzedDoc && lastAnalyzedDoc.conversationId === conv.id && lastAnalyzedDoc.text
                       ? { fileName: lastAnalyzedDoc.name, kind: lastAnalyzedDoc.type || 'documento', content: lastAnalyzedDoc.text.slice(0, 250000) }
@@ -4843,9 +4844,20 @@ if (window.pdfjsLib) {
               };
             }
             return { reply: data.reply || 'Pronto!', proposedAction };
+          } else {
+            const errData = await res.json().catch(() => ({}));
+            return {
+              reply: `⚠️ Erro do servidor (${res.status}): ${errData.error || 'Não foi possível gerar resposta.'}`
+            };
           }
-        } catch (_) {
+        } catch (err) {
           activeChatAbortController = null;
+          if (err?.name === 'AbortError') {
+            return { reply: 'Geração interrompida.' };
+          }
+          return {
+            reply: `⚠️ Falha de conexão com o Agente Gemini: ${err?.message || 'erro inesperado'}.`
+          };
         }
       }
 
