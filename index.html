@@ -1705,55 +1705,9 @@
   <div id="painel-physical-charts" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
 </div>
 
-      <!-- VIEW 5: RELATÓRIOS -->
-      <div id="view-relatorios" class="hidden flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 space-y-5 overflow-y-auto">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-xl font-bold">Relatórios Analíticos por Período</h2>
-            <p class="text-xs" style="color: var(--text-secondary);">Análise por intervalo de dias, taxa individual por hábito e exportação PDF com consentimento.</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <select id="report-period-select" aria-label="Selecionar período do relatório" onchange="refreshAnalyticsViews()" class="min-h-[38px] px-3 py-2 rounded-xl border text-xs font-semibold" style="background-color: var(--bg-card); border-color: var(--border-color);">
-              <option value="7">Últimos 7 dias</option>
-              <option value="15">Últimos 15 dias</option>
-              <option value="30">Últimos 30 dias</option>
-              <option value="all">Todo o histórico</option>
-            </select>
-            <button type="button" onclick="copyNaturalWeeklySummary()" class="primary-action-btn min-h-[38px] px-3.5 py-2 rounded-xl bg-violet-700 hover:bg-violet-800 text-white text-xs font-semibold">
-              Copiar Resumo
-            </button>
-            <button type="button" onclick="openPdfShareConsentModal(event)" class="min-h-[38px] px-3.5 py-2 rounded-xl border text-xs font-semibold hover:opacity-80" style="background-color: var(--bg-card); border-color: var(--border-color);">
-              Exportar PDF (Profissional / Cuidador)
-            </button>
-          </div>
-        </div>
-        <div id="relatorios-container" class="ux-common-region p-6"></div>
-                    <!-- HISTÓRICO DE REVISÕES & ATIVIDADES ADIADAS -->
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2">
-              <!-- Card 1: Atividades Movidas para Outro Dia -->
-              <div class="rounded-2xl bg-[#14171D] border border-[#2A2F3A] p-5 space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 class="text-sm font-bold text-[#F8FAFC]">Atividades Adiadas (Movidas p/ amanhã)</h3>
-                    <p class="text-[11px] text-[#94A3B8]">Registro de tarefas reagendadas na Revisão do Dia</p>
-                  </div>
-                  <span id="deferred-tasks-badge" class="px-2.5 py-0.5 rounded-full bg-[#10B981]/10 border border-[#10B981]/30 text-[11px] font-mono text-[#34D399]">0</span>
-                </div>
-                <div id="reports-deferred-list" class="space-y-2 max-h-72 overflow-y-auto pr-1"></div>
-              </div>
-
-              <!-- Card 2: Diário de Fechamentos Noturnos & Energia -->
-              <div class="rounded-2xl bg-[#14171D] border border-[#2A2F3A] p-5 space-y-3">
-                <div class="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 class="text-sm font-bold text-[#F8FAFC]">Fechamentos de Fim de Dia & Energia</h3>
-                    <p class="text-[11px] text-[#94A3B8]">Histórico de energia e prioridades definidas à noite</p>
-                  </div>
-                  <span id="reviews-count-badge" class="px-2.5 py-0.5 rounded-full bg-[#10B981]/10 border border-[#10B981]/30 text-[11px] font-mono text-[#34D399]">0</span>
-                </div>
-                <div id="reports-reviews-list" class="space-y-2 max-h-72 overflow-y-auto pr-1"></div>
-              </div>
-            </div>
+           <!-- VIEW 5: RELATÓRIOS E INSIGHTS -->
+      <div id="view-relatorios" class="hidden flex-1 max-w-6xl w-full mx-auto p-4 sm:p-8 overflow-y-auto">
+        <div id="reports-insights-root" class="space-y-5"></div>
       </div>
     </div>
 

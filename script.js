@@ -4817,7 +4817,596 @@ function renderRoutineOverviewBar() {
         }
       }
       renderConsistencyHeatmapAndShield(user);
+         renderReportsAndInsightsView(user);
     }
+
+        // =========================================================================
+    // MOTOR COMPLETO DE RELATÓRIOS E INSIGHTS (COMPARAÇÃO REAL DE PERÍODOS)
+    // =========================================================================
+    let reportsCompareMode = 'previous'; // 'previous' | 'none'
+
+    function buildPeriodMetrics(user, endIso, daysCount) {
+      const endDate = parseLocalDate(endIso);
+      const dailyPoints = [];
+      let totalDone = 0;
+      let totalScheduled = 0;
+      let bestDay = { label: '—', done: 0, pct: -1 };
+
+      for (let i = daysCount - 1; i >= 0; i--) {
+        const d = new Date(endDate);
+        d.setDate(endDate.getDate() - i);
+        const iso = getLocalDateISO(d);
+        const st = getCompletionStatsForDate(user, iso);
+        totalDone += st.done;
+        totalScheduled += st.total;
+
+        const wdName = WEEKDAY_NAMES[d.getDay()];
+        const wdShort = WEEKDAY_SHORT[d.getDay()];
+        const dateShort = formatDisplayDate(iso).slice(0, 5);
+
+        if (st.done > bestDay.done || (st.done === bestDay.done && st.pct > bestDay.pct && st.total > 0)) {
+          bestDay = { label: wdName, done: st.done, pct: st.pct };
+        }
+
+        dailyPoints.push({
+          iso,
+          wdShort,
+          wdName,
+          dateShort,
+          done: st.done,
+          total: st.total,
+          pct: st.pct
+        });
+      }
+
+      const startIso = dailyPoints[0]?.iso || endIso;
+      const deferredInPeriod = (user.deferredLogs || []).filter(log => {
+        const refDate = (log.fromDate || (log.movedAt || '').slice(0, 10));
+        return refDate >= startIso && refDate <= endIso;
+      });
+
+      const completionRate = totalScheduled > 0 ? Math.round((totalDone / totalScheduled) * 100) : 0;
+
+      return {
+        startIso,
+        endIso,
+        daysCount,
+        dailyPoints,
+        totalDone,
+        totalScheduled,
+        completionRate,
+        deferredCount: deferredInPeriod.length,
+        deferredList: deferredInPeriod,
+        bestDay
+      };
+    }
+
+    function formatDeltaBadge(currVal, prevVal, invertGood = false, isPctPoints = false) {
+      if (prevVal === 0 && currVal === 0) {
+        return { text: '0%', cls: 'bg-[#1A1D24] text-[#94A3B8] border-[#2A2F3A]' };
+      }
+      let diff = 0;
+      let label = '';
+      if (isPctPoints) {
+        diff = currVal - prevVal;
+        label = `${diff > 0 ? '+' : ''}${diff}%`;
+      } else if (prevVal === 0) {
+        diff = currVal > 0 ? 100 : 0;
+        label = `+${currVal}`;
+      } else {
+        diff = Math.round(((currVal - prevVal) / prevVal) * 100);
+        label = `${diff > 0 ? '+' : ''}${diff}%`;
+      }
+
+      const isPositiveOutcome = invertGood ? diff < 0 : diff > 0;
+      const isNegativeOutcome = invertGood ? diff > 0 : diff < 0;
+
+      if (isPositiveOutcome) {
+        return { text: label, cls: 'bg-[#10B981]/15 text-[#34D399] border-[#10B981]/30' };
+      }
+      if (isNegativeOutcome) {
+        return { text: label, cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' };
+      }
+      return { text: label, cls: 'bg-[#1A1D24] text-[#94A3B8] border-[#2A2F3A]' };
+    }
+
+    function buildSvgComparisonLineChart(currPoints, prevPoints, showPrev) {
+      const width = 620;
+      const height = 185;
+      const padLeft = 30;
+      const padRight = 16;
+      const padTop = 18;
+      const padBottom = 28;
+      const plotW = width - padLeft - padRight;
+      const plotH = height - padTop - padBottom;
+
+      const sampleList = (arr) => {
+        if (arr.length <= 10) return arr;
+        const step = Math.ceil(arr.length / 8);
+        return arr.filter((_, idx) => idx % step === 0 || idx === arr.length - 1);
+      };
+
+      const cPts = sampleList(currPoints);
+      const pPts = sampleList(prevPoints);
+      const maxVal = Math.max(4, ...cPts.map(p => p.done), ...(showPrev ? pPts.map(p => p.done) : [0]));
+
+      const mapCoords = (pts) => pts.map((pt, idx) => {
+        const x = padLeft + (pts.length === 1 ? plotW / 2 : (idx / (pts.length - 1)) * plotW);
+        const y = padTop + plotH - (pt.done / maxVal) * plotH;
+        return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), pt };
+      });
+
+      const buildSmoothPath = (coords) => {
+        if (!coords.length) return '';
+        if (coords.length === 1) return `M ${coords[0].x} ${coords[0].y}`;
+        let d = `M ${coords[0].x} ${coords[0].y}`;
+        for (let i = 0; i < coords.length - 1; i++) {
+          const p0 = coords[i];
+          const p1 = coords[i + 1];
+          const cx = ((p0.x + p1.x) / 2).toFixed(1);
+          d += ` C ${cx} ${p0.y}, ${cx} ${p1.y}, ${p1.x} ${p1.y}`;
+        }
+        return d;
+      };
+
+      const currCoords = mapCoords(cPts);
+      const prevCoords = showPrev ? mapCoords(pPts) : [];
+      const currPath = buildSmoothPath(currCoords);
+      const prevPath = buildSmoothPath(prevCoords);
+
+      const areaPath = currCoords.length > 1
+        ? `${currPath} L ${currCoords[currCoords.length - 1].x} ${padTop + plotH} L ${currCoords[0].x} ${padTop + plotH} Z`
+        : '';
+
+      const ySteps = [0, Math.round(maxVal / 2), maxVal];
+      const gridLines = ySteps.map(val => {
+        const y = (padTop + plotH - (val / maxVal) * plotH).toFixed(1);
+        return `
+          <line x1="${padLeft}" y1="${y}" x2="${width - padRight}" y2="${y}" stroke="#2A2F3A" stroke-dasharray="3 3" stroke-width="1" />
+          <text x="${padLeft - 8}" y="${Number(y) + 3}" fill="#64748B" font-size="10" text-anchor="end" font-family="monospace">${val}</text>
+        `;
+      }).join('');
+
+      const xLabels = currCoords.map(c => `
+        <text x="${c.x}" y="${height - 6}" fill="#94A3B8" font-size="10" text-anchor="middle">${cPts.length <= 7 ? c.pt.wdShort : c.pt.dateShort}</text>
+      `).join('');
+
+      const dotsHtml = currCoords.map(c => `
+        <circle cx="${c.x}" cy="${c.y}" r="3.5" fill="#10B981" stroke="#14171D" stroke-width="1.5">
+          <title>${c.pt.wdName} (${c.pt.dateShort}): ${c.pt.done}/${c.pt.total} concluídas (${c.pt.pct}%)</title>
+        </circle>
+      `).join('');
+
+      return `
+        <svg viewBox="0 0 ${width} ${height}" class="w-full h-44 overflow-visible">
+          <defs>
+            <linearGradient id="nexusReportAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#10B981" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#10B981" stop-opacity="0.0" />
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          ${areaPath ? `<path d="${areaPath}" fill="url(#nexusReportAreaGrad)" />` : ''}
+          ${prevPath ? `<path d="${prevPath}" fill="none" stroke="#64748B" stroke-width="2" stroke-dasharray="4 4" />` : ''}
+          ${currPath ? `<path d="${currPath}" fill="none" stroke="#10B981" stroke-width="2.5" />` : ''}
+          ${dotsHtml}
+          ${xLabels}
+        </svg>
+      `;
+    }
+
+    function renderReportsAndInsightsView(user) {
+      const root = document.getElementById('reports-insights-root');
+      if (!user || !root) return;
+
+      const selectedPeriod = document.getElementById('report-period-select')?.value || '7';
+      const daysLimit = selectedPeriod === 'all' ? 30 : Number(selectedPeriod);
+      const currEndIso = activeDateStr || getLocalDateISO();
+
+      const prevEndDate = parseLocalDate(currEndIso);
+      prevEndDate.setDate(prevEndDate.getDate() - daysLimit);
+      const prevEndIso = getLocalDateISO(prevEndDate);
+
+      const curr = buildPeriodMetrics(user, currEndIso, daysLimit);
+      const prev = buildPeriodMetrics(user, prevEndIso, daysLimit);
+
+      const routines = Array.isArray(user.routines) ? user.routines : [];
+
+      // Análise individual por hábito (Atual vs Anterior)
+      const habitRows = routines.map(r => {
+        const calcHabitRate = (pts) => {
+          let sched = 0;
+          let done = 0;
+          pts.forEach(p => {
+            const wd = getWeekdayIndex(p.iso);
+            if ((r.daysOfWeek || [0, 1, 2, 3, 4, 5, 6]).includes(wd)) {
+              sched++;
+              if (user.logs?.[p.iso]?.[r.id]) done++;
+            }
+          });
+          return { sched, done, rate: sched > 0 ? Math.round((done / sched) * 100) : 0 };
+        };
+
+        const cStat = calcHabitRate(curr.dailyPoints);
+        const pStat = calcHabitRate(prev.dailyPoints);
+        const diff = cStat.rate - pStat.rate;
+
+        let trendLabel = 'Estável';
+        let trendCls = 'bg-[#1A1D24] text-[#94A3B8] border-[#2A2F3A]';
+        let barColor = 'bg-[#10B981]';
+
+        if (cStat.sched > 0 && cStat.rate < 50) {
+          trendLabel = 'Em queda';
+          trendCls = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+          barColor = 'bg-amber-400';
+        } else if (diff >= 10) {
+          trendLabel = 'Melhorando';
+          trendCls = 'bg-[#10B981]/15 text-[#34D399] border-[#10B981]/30';
+        }
+
+        return {
+          title: r.title,
+          time: r.time,
+          rate: cStat.rate,
+          done: cStat.done,
+          sched: cStat.sched,
+          trendLabel,
+          trendCls,
+          barColor
+        };
+      });
+
+      const consistentHabitsCount = habitRows.filter(h => h.sched > 0 && h.rate >= 70).length;
+      const activeHabitsWithSched = habitRows.filter(h => h.sched > 0).length;
+      const habitsRatioText = activeHabitsWithSched > 0 ? `${consistentHabitsCount}/${activeHabitsWithSched}` : `0/${routines.length}`;
+
+      // Padrões de Atividades Adiadas
+      const deferredByWeekday = {};
+      const deferredByTitle = {};
+      const deferredByPeriodOfDay = { 'Manhã (até 12h)': 0, 'Tarde (12h–18h)': 0, 'Noite (após 18h)': 0 };
+
+      curr.deferredList.forEach(d => {
+        const wd = d.fromDate ? WEEKDAY_NAMES[getWeekdayIndex(d.fromDate)] : 'Não informado';
+        deferredByWeekday[wd] = (deferredByWeekday[wd] || 0) + 1;
+        deferredByTitle[d.title] = (deferredByTitle[d.title] || 0) + 1;
+
+        const hr = Number((d.time || '12:00').split(':')[0]);
+        if (hr < 12) deferredByPeriodOfDay['Manhã (até 12h)']++;
+        else if (hr < 18) deferredByPeriodOfDay['Tarde (12h–18h)']++;
+        else deferredByPeriodOfDay['Noite (após 18h)']++;
+      });
+
+      const topCriticalDay = Object.entries(deferredByWeekday).sort((a, b) => b[1] - a[1])[0];
+      const topDeferredTask = Object.entries(deferredByTitle).sort((a, b) => b[1] - a[1])[0];
+      const topDeferredSlot = Object.entries(deferredByPeriodOfDay).sort((a, b) => b[1] - a[1])[0];
+
+      // Histórico de Energia & Bem-Estar (últimos 7 dias do período)
+      const energyDays = curr.dailyPoints.slice(-7);
+      const energyScoreMap = { Alto: 5, Médio: 3, Baixo: 1 };
+      let energySum = 0;
+      let energyCount = 0;
+      const energyBars = energyDays.map(pt => {
+        const rev = user.dailyReviews?.[pt.iso];
+        const level = rev?.energy || null;
+        if (level && energyScoreMap[level]) {
+          energySum += energyScoreMap[level];
+          energyCount++;
+        }
+        return { label: pt.wdShort, level };
+      });
+      const avgEnergyNum = energyCount > 0 ? (energySum / energyCount).toFixed(1) : null;
+      const avgEnergyLabel = !avgEnergyNum ? 'Sem registros' : Number(avgEnergyNum) >= 4 ? `Alto (${avgEnergyNum}/5)` : Number(avgEnergyNum) >= 2.5 ? `Médio (${avgEnergyNum}/5)` : `Baixo (${avgEnergyNum}/5)`;
+
+      // Insights reais baseados exclusivamente nos dados do usuário
+      const insights = [];
+      if (curr.totalScheduled === 0) {
+        insights.push('Cadastre seus primeiros hábitos na <strong>Agenda de Rotina</strong> e marque suas conclusões diárias para gerar análises comparativas reais.');
+      } else {
+        if (curr.bestDay.done > 0) {
+          insights.push(`Seu melhor desempenho no período foi na <strong>${curr.bestDay.label}</strong>, com <strong>${curr.bestDay.done}</strong> tarefa(s) concluída(s) (${curr.bestDay.pct}%).`);
+        }
+        if (curr.deferredCount < prev.deferredCount && prev.deferredCount > 0) {
+          const redPct = Math.round(((prev.deferredCount - curr.deferredCount) / prev.deferredCount) * 100);
+          insights.push(`Houve uma redução de <strong>${redPct}%</strong> nas atividades adiadas em relação ao período anterior.`);
+        } else if (curr.deferredCount > 0 && topDeferredSlot && topDeferredSlot[1] > 0) {
+          insights.push(`A maioria dos adiamentos ocorreu no turno <strong>${topDeferredSlot[0]}</strong> — considere antecipar tarefas prioritárias.`);
+        } else {
+          insights.push(`Você manteve <strong>${consistentHabitsCount} de ${activeHabitsWithSched}</strong> hábito(s) com consistência acima de 70% neste intervalo.`);
+        }
+      }
+
+      const dDone = formatDeltaBadge(curr.totalDone, prev.totalDone, false, false);
+      const dRate = formatDeltaBadge(curr.completionRate, prev.completionRate, false, true);
+      const dDef = formatDeltaBadge(curr.deferredCount, prev.deferredCount, true, false);
+      const showPrevLine = reportsCompareMode === 'previous';
+
+      root.innerHTML = `
+        <div class="space-y-5 text-xs text-[#F8FAFC]">
+          <!-- 1. Cabeçalho Completo -->
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h2 class="text-2xl font-bold tracking-tight text-[#F8FAFC]">Relatórios e Insights</h2>
+              <p class="text-xs text-[#94A3B8] mt-0.5">Análise histórica, comparação de períodos e padrões de rotina</p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="report-period-select" aria-label="Selecionar período do relatório" onchange="refreshAnalyticsViews()" class="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#14171D] text-xs font-semibold text-[#F8FAFC] outline-none focus:border-[#10B981] cursor-pointer">
+                <option value="7" ${selectedPeriod === '7' ? 'selected' : ''}>Últimos 7 dias</option>
+                <option value="15" ${selectedPeriod === '15' ? 'selected' : ''}>Últimos 15 dias</option>
+                <option value="30" ${selectedPeriod === '30' ? 'selected' : ''}>Últimos 30 dias</option>
+                <option value="all" ${selectedPeriod === 'all' ? 'selected' : ''}>Todo o histórico</option>
+              </select>
+
+              <select aria-label="Comparar período" onchange="reportsCompareMode=this.value; refreshAnalyticsViews();" class="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#14171D] text-xs font-semibold text-[#F8FAFC] outline-none focus:border-[#10B981] cursor-pointer">
+                <option value="previous" ${reportsCompareMode === 'previous' ? 'selected' : ''}>Comparar: Período anterior</option>
+                <option value="none" ${reportsCompareMode === 'none' ? 'selected' : ''}>Sem linha comparativa</option>
+              </select>
+
+              <button type="button" onclick="copyNaturalWeeklySummary()" class="min-h-[36px] px-3.5 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] inline-flex items-center gap-1.5 transition">
+                <span>📋</span>
+                <span>Copiar Resumo</span>
+              </button>
+
+              <button type="button" onclick="openPdfShareConsentModal(event)" class="primary-action-btn min-h-[36px] px-4 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] text-xs font-bold inline-flex items-center gap-1.5 transition shadow-sm">
+                <span>📄</span>
+                <span>Exportar PDF</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 2. Linha de 5 KPIs Principais -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex flex-col justify-between gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-[#94A3B8]">Tarefas Concluídas</span>
+                <span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${dDone.cls}">${dDone.text}</span>
+              </div>
+              <div>
+                <p class="text-2xl font-extrabold text-[#F8FAFC]">${curr.totalDone}</p>
+                <p class="text-[11px] text-[#64748B] mt-0.5">De ${curr.totalScheduled} programadas</p>
+              </div>
+            </div>
+
+            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex flex-col justify-between gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-[#94A3B8]">Taxa de Conclusão</span>
+                <span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${dRate.cls}">${dRate.text}</span>
+              </div>
+              <div>
+                <p class="text-2xl font-extrabold text-[#F8FAFC]">${curr.completionRate}%</p>
+                <p class="text-[11px] text-[#64748B] mt-0.5">Geral do período</p>
+              </div>
+            </div>
+
+            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex flex-col justify-between gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-[#94A3B8]">Atividades Adiadas</span>
+                <span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${dDef.cls}">${dDef.text}</span>
+              </div>
+              <div>
+                <p class="text-2xl font-extrabold text-[#F8FAFC]">${curr.deferredCount}</p>
+                <p class="text-[11px] text-[#64748B] mt-0.5">Reagendadas no período</p>
+              </div>
+            </div>
+
+            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex flex-col justify-between gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-[#94A3B8]">Hábitos Mantidos</span>
+                <span class="px-2 py-0.5 rounded-md border text-[10px] font-bold bg-[#10B981]/15 text-[#34D399] border-[#10B981]/30">≥ 70%</span>
+              </div>
+              <div>
+                <p class="text-2xl font-extrabold text-[#F8FAFC]">${habitsRatioText}</p>
+                <p class="text-[11px] text-[#64748B] mt-0.5">Hábitos consistentes</p>
+              </div>
+            </div>
+
+            <div class="col-span-2 sm:col-span-1 rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex flex-col justify-between gap-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-medium text-[#94A3B8]">Melhor Dia</span>
+                <span class="px-2 py-0.5 rounded-md border text-[10px] font-bold bg-[#10B981]/15 text-[#34D399] border-[#10B981]/30">Pico real</span>
+              </div>
+              <div>
+                <p class="text-lg font-extrabold text-[#F8FAFC] truncate">${curr.bestDay.done > 0 ? escapeHtml(curr.bestDay.label) : '—'}</p>
+                <p class="text-[11px] text-[#64748B] mt-0.5">${curr.bestDay.done > 0 ? `${curr.bestDay.done} tarefa(s) concluída(s)` : 'Sem conclusões ainda'}</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Evolução Diária (8 cols) + Comparação de Períodos (4 cols) -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-8 rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-bold text-[#F8FAFC]">Evolução da Produtividade Diária</h3>
+                  <p class="text-[11px] text-[#94A3B8]">Atividades concluídas ao longo do período</p>
+                </div>
+                <div class="flex items-center gap-4 text-[11px]">
+                  <span class="inline-flex items-center gap-1.5 text-[#F8FAFC] font-medium">
+                    <span class="w-3 h-0.5 bg-[#10B981] inline-block"></span> Período atual
+                  </span>
+                  ${showPrevLine ? `
+                    <span class="inline-flex items-center gap-1.5 text-[#94A3B8]">
+                      <span class="w-3 h-0.5 border-t border-dashed border-[#64748B] inline-block"></span> Período anterior
+                    </span>
+                  ` : ''}
+                </div>
+              </div>
+              ${buildSvgComparisonLineChart(curr.dailyPoints, prev.dailyPoints, showPrevLine)}
+            </div>
+
+            <div class="lg:col-span-4 rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 flex flex-col justify-between">
+              <div class="space-y-3">
+                <h3 class="text-sm font-bold text-[#F8FAFC]">Comparação de Períodos</h3>
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-[#2A2F3A] text-[11px] text-[#64748B]">
+                      <th class="py-2 font-medium">Métrica</th>
+                      <th class="py-2 text-right font-medium">Ant.</th>
+                      <th class="py-2 text-right font-medium">Atual</th>
+                      <th class="py-2 text-right font-medium">Var.</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[#2A2F3A] text-xs">
+                    <tr>
+                      <td class="py-3 text-[#CBD5E1]">Tarefas concluídas</td>
+                      <td class="py-3 text-right font-mono text-[#94A3B8]">${prev.totalDone}</td>
+                      <td class="py-3 text-right font-mono font-bold text-[#F8FAFC]">${curr.totalDone}</td>
+                      <td class="py-3 text-right font-mono font-bold ${curr.totalDone >= prev.totalDone ? 'text-[#34D399]' : 'text-amber-300'}">${dDone.text}</td>
+                    </tr>
+                    <tr>
+                      <td class="py-3 text-[#CBD5E1]">Atividades adiadas</td>
+                      <td class="py-3 text-right font-mono text-[#94A3B8]">${prev.deferredCount}</td>
+                      <td class="py-3 text-right font-mono font-bold text-[#F8FAFC]">${curr.deferredCount}</td>
+                      <td class="py-3 text-right font-mono font-bold ${curr.deferredCount <= prev.deferredCount ? 'text-[#34D399]' : 'text-amber-300'}">${dDef.text}</td>
+                    </tr>
+                    <tr>
+                      <td class="py-3 text-[#CBD5E1]">Hábitos ativos</td>
+                      <td class="py-3 text-right font-mono text-[#94A3B8]">${routines.length}</td>
+                      <td class="py-3 text-right font-mono font-bold text-[#F8FAFC]">${routines.length}</td>
+                      <td class="py-3 text-right font-mono text-[#94A3B8]">—</td>
+                    </tr>
+                    <tr>
+                      <td class="py-3 text-[#CBD5E1]">Taxa de conclusão</td>
+                      <td class="py-3 text-right font-mono text-[#94A3B8]">${prev.completionRate}%</td>
+                      <td class="py-3 text-right font-mono font-bold text-[#F8FAFC]">${curr.completionRate}%</td>
+                      <td class="py-3 text-right font-mono font-bold ${curr.completionRate >= prev.completionRate ? 'text-[#34D399]' : 'text-amber-300'}">${dRate.text}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4. Análise de Hábitos (6 cols) + Análise de Atividades Adiadas (6 cols) -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-6 rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-4">
+              <div>
+                <h3 class="text-sm font-bold text-[#F8FAFC]">Análise de Hábitos</h3>
+                <p class="text-[11px] text-[#94A3B8]">Consistência e tendências por hábito</p>
+              </div>
+
+              ${habitRows.length ? `
+                <div class="space-y-4">
+                  ${habitRows.map(h => `
+                    <div class="space-y-1.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="font-bold text-[#F8FAFC] truncate">${escapeHtml(h.title)} <span class="text-[#64748B] font-mono font-normal">(${escapeHtml(h.time)})</span></span>
+                        <span class="px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${h.trendCls}">${h.rate}% • ${h.trendLabel}</span>
+                      </div>
+                      <div class="w-full h-2 rounded-full bg-[#1A1D24] overflow-hidden">
+                        <div class="h-full ${h.barColor} rounded-full transition-all" style="width: ${h.rate}%;"></div>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `
+                <p class="text-xs text-[#64748B] py-6 text-center">Nenhum hábito cadastrado na Agenda de Rotina ainda.</p>
+              `}
+            </div>
+
+            <div class="lg:col-span-6 rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-4">
+              <div>
+                <h3 class="text-sm font-bold text-[#F8FAFC]">Análise de Atividades Adiadas</h3>
+                <p class="text-[11px] text-[#94A3B8]">Padrões de reagendamento de tarefas</p>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="rounded-xl border border-[#2A2F3A] bg-[#1A1D24] p-3.5 space-y-1">
+                  <p class="text-sm font-extrabold text-[#F8FAFC]">${curr.deferredCount} adiamento${curr.deferredCount === 1 ? '' : 's'}</p>
+                  <p class="text-[11px] text-[#94A3B8]">no período analisado</p>
+                </div>
+
+                <div class="rounded-xl border border-[#2A2F3A] bg-[#1A1D24] p-3.5 space-y-1">
+                  <p class="text-sm font-extrabold text-[#F8FAFC] truncate">${topCriticalDay ? `Dia crítico: ${escapeHtml(topCriticalDay[0])}` : 'Nenhum dia crítico'}</p>
+                  <p class="text-[11px] text-[#94A3B8]">${topCriticalDay ? `${topCriticalDay[1]} ocorrência(s)` : 'Sem reagendamentos'}</p>
+                </div>
+
+                <div class="rounded-xl border border-[#2A2F3A] bg-[#1A1D24] p-3.5 space-y-1">
+                  <span class="text-[10px] text-[#64748B] block">Tarefa mais adiada</span>
+                  <div class="flex items-center justify-between gap-2">
+                    <p class="text-xs font-bold text-[#F8FAFC] truncate">${topDeferredTask ? escapeHtml(topDeferredTask[0]) : 'Nenhuma tarefa adiada'}</p>
+                    ${topDeferredTask ? `<span class="text-[11px] font-mono text-[#34D399] shrink-0">${topDeferredTask[1]}x</span>` : ''}
+                  </div>
+                </div>
+
+                <div class="rounded-xl border border-[#2A2F3A] bg-[#1A1D24] p-3.5 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span class="text-[10px] text-[#64748B] block">Turno com mais adiamentos</span>
+                    <p class="text-xs font-bold text-[#F8FAFC] truncate mt-0.5">${curr.deferredCount > 0 && topDeferredSlot ? escapeHtml(topDeferredSlot[0]) : '—'}</p>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <span class="text-xs font-extrabold ${curr.deferredCount <= prev.deferredCount ? 'text-[#34D399]' : 'text-amber-300'} block">${dDef.text}</span>
+                    <span class="text-[10px] text-[#64748B]">vs anterior</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5. Histórico de Energia & Bem-Estar (6 cols) + Insights do Gemini (6 cols) -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div class="lg:col-span-6 rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-4">
+              <div>
+                <h3 class="text-sm font-bold text-[#F8FAFC]">Histórico de Energia & Bem-Estar</h3>
+                <p class="text-[11px] text-[#94A3B8]">Nível de energia na Revisão do Dia vs. Produtividade</p>
+              </div>
+
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
+                <div class="flex items-end gap-2 h-24 px-2 pt-2 border-b border-[#2A2F3A] shrink-0">
+                  ${energyBars.map(b => {
+                    const hPct = b.level === 'Alto' ? 92 : b.level === 'Médio' ? 60 : b.level === 'Baixo' ? 32 : 16;
+                    const barCls = b.level === 'Alto' ? 'bg-[#10B981]' : b.level === 'Médio' ? 'bg-[#10B981]/55' : b.level === 'Baixo' ? 'bg-amber-400/75' : 'bg-[#2A2F3A]';
+                    return `
+                      <div class="flex flex-col items-center gap-1.5">
+                        <div class="w-4 rounded-t-md ${barCls} transition-all" style="height: ${Math.round((hPct / 100) * 64)}px;" title="${b.label}: ${b.level || 'Sem revisão'}"></div>
+                        <span class="text-[10px] text-[#94A3B8]">${b.label}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+
+                <div class="space-y-1.5 flex-1">
+                  <span class="inline-block px-2.5 py-1 rounded-lg bg-[#10B981]/15 border border-[#10B981]/30 text-[11px] font-bold text-[#34D399]">
+                    Nível médio: ${avgEnergyLabel}
+                  </span>
+                  <p class="text-[11px] text-[#94A3B8] leading-relaxed">
+                    ${energyCount > 0
+                      ? `Baseado em ${energyCount} fechamento(s) noturno(s) registrado(s) na Revisão do Dia.`
+                      : 'Use o botão "Revisão do Dia" na Agenda de Rotina para registrar seu nível de energia diário.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-6 rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 flex flex-col justify-between gap-3">
+              <div class="space-y-3">
+                <div class="flex items-center gap-2">
+                  <span class="text-[#10B981] text-sm">✦</span>
+                  <h3 class="text-sm font-bold text-[#F8FAFC]">Insights do Nexus</h3>
+                  <span class="px-2 py-0.5 rounded-md bg-[#10B981]/15 border border-[#10B981]/30 text-[10px] font-semibold text-[#34D399]">
+                    Análise real
+                  </span>
+                </div>
+
+                <ul class="space-y-2 text-xs text-[#CBD5E1] leading-relaxed">
+                  ${insights.map(txt => `
+                    <li class="flex items-start gap-2">
+                      <span class="text-[#34D399] mt-0.5">•</span>
+                      <span>${txt}</span>
+                    </li>
+                  `).join('')}
+                </ul>
+              </div>
+
+              <p class="text-[11px] text-[#64748B] pt-2 border-t border-[#2A2F3A]">
+                Baseado exclusivamente nos seus registros dos últimos ${daysLimit} dias.
+              </p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     // =========================================================================
     // HEATMAP DE CONSISTÊNCIA (12 SEMANAS) + ESCUDO DE SEQUÊNCIA (STREAK FREEZE)
     // =========================================================================
