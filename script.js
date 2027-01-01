@@ -41,11 +41,19 @@ if (window.pdfjsLib) {
  ]);
 
 
-    const DEFAULT_BACKEND_CONFIG = {
+         const DEFAULT_BACKEND_CONFIG = {
       chatEndpoint: '/api/chat',
       inviteCode: '',
-      model: 'gemini-2.5-flash'
+      model: 'gemini-3.5-flash-lite',
+      detailLevel: 'equilibrado',
+      tone: 'natural',
+      responseFormat: 'organizado',
+      allowRoutineContext: true,
+      allowProjectsContext: true,
+      allowHistoryContext: true,
+      allowDocumentsContext: true
     };
+    let agentSettingsDirty = false;
 
     const WEEKDAY_NAMES = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
     const WEEKDAY_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -174,24 +182,17 @@ if (window.pdfjsLib) {
       }
     }
 
-             function loadBackendConfig() {
-      const defaults = {
-        chatEndpoint: '/api/chat',
-        inviteCode: '',
-        model: 'gemini-3.5-flash-lite',
-        responseStyle: 'equilibrado',
-        useRoutineContext: true
-      };
+    function loadBackendConfig() {
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_GEMINI_BACKEND) || '{}');
         return {
-          ...defaults,
+          ...DEFAULT_BACKEND_CONFIG,
           ...saved,
           chatEndpoint: '/api/chat',
           inviteCode: ''
         };
       } catch {
-        return defaults;
+        return { ...DEFAULT_BACKEND_CONFIG };
       }
     }
 
@@ -4779,26 +4780,44 @@ if (window.pdfjsLib) {
       });
     }
 
-        async function requestNexusAssistantReply(user, conv, text, attachment) {
-      const st = getCompletionStatsForDate(user, activeDateStr);
-      const activeProj = conv.projectId ? user.projects.find(p => p.id === conv.projectId) : null;
+          async function requestNexusAssistantReply(user, conv, text, attachment) {
+      const allowRoutine = backendConfig.allowRoutineContext !== false;
+      const allowProjects = backendConfig.allowProjectsContext !== false;
+      const allowHistory = backendConfig.allowHistoryContext !== false;
+      const allowDocs = backendConfig.allowDocumentsContext !== false;
 
-            const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+      const st = allowRoutine
+        ? getCompletionStatsForDate(user, activeDateStr)
+        : { pct: 0, done: 0, total: 0 };
+
+      const activeProj = (allowProjects && conv.projectId)
+        ? user.projects.find(p => p.id === conv.projectId)
+        : null;
+
+      const isHttpOrigin = window.location.protocol === 'http:' || window.location.protocol === 'https:';
       const endpointUrl = backendConfig.chatEndpoint || '/api/chat';
       if (isHttpOrigin && endpointUrl) {
         try {
           activeChatAbortController = new AbortController();
-          const useRoutine = backendConfig.useRoutineContext !== false;
-          const routineSummary = useRoutine
+          const routineSummary = allowRoutine
             ? ((user.routines || [])
                 .map(r => `- ${r.time}${r.endTime ? `-${r.endTime}` : ''}: ${r.title}`)
                 .join('\n') || 'Nenhuma atividade cadastrada.')
             : 'O usuário optou por não enviar o resumo da rotina nesta conversa.';
 
-          const formattedMessages = conv.messages.slice(-16).map(m => ({
+          const sourceMessages = allowHistory ? conv.messages.slice(-16) : conv.messages.slice(-1);
+          const formattedMessages = sourceMessages.map(m => ({
             role: m.role === 'assistant' ? 'model' : 'user',
             text: m.content
           }));
+
+          const resolvedDocContext = allowDocs
+            ? (attachment?.extractedText
+                ? { fileName: attachment.name, kind: attachment.type || 'documento', content: attachment.extractedText.slice(0, 250000) }
+                : (lastAnalyzedDoc && lastAnalyzedDoc.conversationId === conv.id && lastAnalyzedDoc.text
+                    ? { fileName: lastAnalyzedDoc.name, kind: lastAnalyzedDoc.type || 'documento', content: lastAnalyzedDoc.text.slice(0, 250000) }
+                    : null))
+            : null;
 
           const activeCsrf = user?.csrfToken || nexusCsrfToken || '';
           const res = await fetch(endpointUrl, {
@@ -4813,21 +4832,22 @@ if (window.pdfjsLib) {
               model: backendConfig.model || 'gemini-3.5-flash-lite',
               messages: formattedMessages,
               context: {
-                responseStyle: backendConfig.responseStyle || 'equilibrado',
+                responseStyle: backendConfig.detailLevel || 'equilibrado',
+                communicationPreferences: {
+                  detailLevel: backendConfig.detailLevel || 'equilibrado',
+                  tone: backendConfig.tone || 'natural',
+                  responseFormat: backendConfig.responseFormat || 'organizado'
+                },
                 userName: user.name,
                 activeDate: activeDateStr,
                 completionPercentage: st.pct,
                 completedCount: st.done,
                 totalScheduled: st.total,
-                hardDayModeActive: isHardDayModeActive,
+                hardDayModeActive: allowRoutine ? isHardDayModeActive : false,
                 routineSummary,
                 activeProject: activeProj ? { name: activeProj.name, instructions: activeProj.instructions } : null,
-                documentContext: attachment?.extractedText
-                  ? { fileName: attachment.name, kind: attachment.type || 'documento', content: attachment.extractedText.slice(0, 250000) }
-                  : (lastAnalyzedDoc && lastAnalyzedDoc.conversationId === conv.id && lastAnalyzedDoc.text
-                      ? { fileName: lastAnalyzedDoc.name, kind: lastAnalyzedDoc.type || 'documento', content: lastAnalyzedDoc.text.slice(0, 250000) }
-                      : null),
-                attachmentNote: attachment && !attachment.extractedText ? `Anexo: ${attachment.name}` : null
+                documentContext: resolvedDocContext,
+                attachmentNote: (allowDocs && attachment && !attachment.extractedText) ? `Anexo: ${attachment.name}` : null
               }
             })
           });
@@ -5351,40 +5371,6 @@ if (window.pdfjsLib) {
       }
       if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     }
-
-    function restartVoiceListeningManually() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) {
-        showToast('Seu navegador não suporta ditado por voz ao vivo.', null, 'warning');
-        stopVoiceLiveSession();
-        return;
-      }
-      if (speechRecognitionInstance) {
-        try { speechRecognitionInstance.abort(); } catch (_) {}
-      }
-      const rec = new SR();
-      rec.lang = 'pt-BR';
-      rec.onresult = (ev) => {
-        const transcript = ev.results?.[0]?.[0]?.transcript || '';
-        if (transcript) {
-          document.getElementById('chat-input').value = transcript;
-          handleSendMessage(new Event('submit'));
-        }
-      };
-      rec.start();
-      speechRecognitionInstance = rec;
-    }
-
-    function stopVoiceLiveSession() {
-      isVoiceLiveActive = false;
-      document.getElementById('nexus-voice-overlay')?.classList.add('hidden');
-      if (speechRecognitionInstance) {
-        try { speechRecognitionInstance.abort(); } catch (_) {}
-        speechRecognitionInstance = null;
-      }
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    }
-
         // =========================================================================
     // 15. PAINEL DE CONFIGURAÇÕES COMPLETO (CONTA, GEMINI, ACESSIBILIDADE, LGPD)
     // =========================================================================
@@ -5603,84 +5589,247 @@ if (window.pdfjsLib) {
             ` : `<p class="text-[#94A3B8]">Faça login para visualizar os detalhes da sua conta.</p>`}
           </div>
         `;
-           } else if (tab === 'ia') {
-        const currentStyle = backendConfig.responseStyle || 'equilibrado';
-        const autoContext = backendConfig.useRoutineContext !== false;
+               } else if (tab === 'ia') {
+        const modelLabels = {
+          'gemini-3.5-flash-lite': 'Gemini 3.5 Flash Lite',
+          'gemini-3.5-flash': 'Gemini 3.5 Flash'
+        };
+        const currentModelName = modelLabels[backendConfig.model] || backendConfig.model || 'Gemini 3.5 Flash Lite';
+
+        const renderAgentSwitch = (id, title, desc, checked, key) => `
+          <div class="py-3.5 flex items-center justify-between gap-4">
+            <div class="min-w-0 flex-1">
+              <label for="${id}" class="text-[13px] font-semibold text-[#F8FAFC] cursor-pointer block leading-snug">
+                ${title}
+              </label>
+              <p class="text-[11px] text-[#94A3B8] mt-0.5 leading-relaxed">
+                ${desc}
+              </p>
+            </div>
+            <button
+              id="${id}"
+              type="button"
+              role="switch"
+              aria-checked="${checked}"
+              aria-label="${title}"
+              onclick="toggleAgentContextPref('${key}')"
+              class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#10B981] focus:ring-offset-2 focus:ring-offset-[#14171D] ${
+                checked ? 'bg-[#10B981]' : 'bg-[#2A2F3A] hover:bg-[#343B49]'
+              }"
+            >
+              <span
+                aria-hidden="true"
+                class="pointer-events-none inline-block h-5 w-5 transform rounded-full shadow-md ring-0 transition duration-200 ease-in-out ${
+                  checked ? 'translate-x-5 bg-white' : 'translate-x-0 bg-[#CBD5E1]'
+                }"
+              ></span>
+            </button>
+          </div>
+        `;
+
+        const protectedActions = [
+          { name: 'Criar tarefas', desc: 'Adicionar compromissos pontuais na agenda' },
+          { name: 'Editar atividades', desc: 'Alterar horários ou dias de hábitos existentes' },
+          { name: 'Excluir informações', desc: 'Remover registros da rotina ou listas' },
+          { name: 'Criar hábitos', desc: 'Cadastrar novos hábitos recorrentes' },
+          { name: 'Realizar lançamentos', desc: 'Registrar despesas na aba Faturas do Cartão' }
+        ];
 
         area.innerHTML = `
-          <form onsubmit="saveGeminiSettingsForm(event)" class="space-y-6 text-xs text-[#F8FAFC]">
-            <!-- Cabeçalho -->
-            <div class="flex flex-wrap items-start justify-between gap-4">
+          <form onsubmit="saveGeminiSettingsForm(event)" class="space-y-5 text-xs text-[#F8FAFC]">
+            <!-- 1. Cabeçalho + Estado e Disponibilidade -->
+            <div class="space-y-3">
               <div>
                 <h3 class="font-editorial text-2xl font-bold text-[#F8FAFC]">Agente Gemini</h3>
-                <p class="text-[#94A3B8] mt-1">Acesso liberado para todos os usuários. Personalize o comportamento e o nível de contexto do assistente.</p>
+                <p class="text-[#94A3B8] mt-1 leading-relaxed">
+                  Assistente integrado para auxiliar na sua organização pessoal, análise de documentos e execução de tarefas autorizadas.
+                </p>
               </div>
-              <span class="inline-flex items-center gap-2 rounded-full border border-[#10B981]/30 bg-[#172B27] px-3 py-1 text-[11px] font-semibold text-[#34D399]">
-                <span class="h-2 w-2 rounded-full bg-[#10B981]"></span>
-                Acesso aberto ativo
+
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="space-y-0.5">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">Status</span>
+                  <span class="inline-flex items-center gap-1.5 text-xs font-bold text-[#34D399]">
+                    <span class="w-2 h-2 rounded-full bg-[#10B981]"></span>
+                    Disponível
+                  </span>
+                </div>
+                <div class="space-y-0.5">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">Modelo ativo</span>
+                  <span class="text-xs font-semibold text-[#F8FAFC] truncate block">${escapeHtml(currentModelName)}</span>
+                </div>
+                <div class="space-y-0.5">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">Preferências</span>
+                  <span id="agent-top-sync-status" class="text-xs font-semibold ${agentSettingsDirty ? 'text-amber-400' : 'text-[#34D399]'}">
+                    ${agentSettingsDirty ? 'Alterações pendentes' : 'Configurações salvas'}
+                  </span>
+                </div>
+                <div class="space-y-0.5">
+                  <span class="text-[10px] font-bold uppercase tracking-wider text-[#64748B] block">Canal</span>
+                  <span class="text-xs font-semibold text-[#F8FAFC]">Acesso pelo chat</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. Modelo e Comunicação -->
+            <div class="space-y-2">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Modelo e Comunicação</h4>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-1.5">
+                  <label class="font-semibold text-[#F8FAFC] block" for="cfg-model">Modelo de linguagem</label>
+                  <select id="cfg-model" onchange="markAgentSettingsDirty()" class="w-full min-h-[38px] px-3 py-2 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs text-[#F8FAFC] outline-none focus:border-[#10B981] cursor-pointer">
+                    <option value="gemini-3.5-flash-lite" ${backendConfig.model === 'gemini-3.5-flash-lite' ? 'selected' : ''}>Gemini 3.5 Flash Lite (Rápido & Recomendado)</option>
+                    <option value="gemini-3.5-flash" ${backendConfig.model === 'gemini-3.5-flash' ? 'selected' : ''}>Gemini 3.5 Flash (Análise Profunda)</option>
+                  </select>
+                </div>
+
+                <div class="space-y-1.5">
+                  <label class="font-semibold text-[#F8FAFC] block" for="cfg-detail">Nível de detalhamento</label>
+                  <select id="cfg-detail" onchange="markAgentSettingsDirty()" class="w-full min-h-[38px] px-3 py-2 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs text-[#F8FAFC] outline-none focus:border-[#10B981] cursor-pointer">
+                    <option value="conciso" ${backendConfig.detailLevel === 'conciso' ? 'selected' : ''}>Conciso (Direto ao ponto)</option>
+                    <option value="equilibrado" ${backendConfig.detailLevel === 'equilibrado' ? 'selected' : ''}>Equilibrado (Claro e prático)</option>
+                    <option value="detalhado" ${backendConfig.detailLevel === 'detalhado' ? 'selected' : ''}>Detalhado (Completo e aprofundado)</option>
+                  </select>
+                </div>
+
+                <div class="space-y-1.5">
+                  <label class="font-semibold text-[#F8FAFC] block" for="cfg-tone">Tom de comunicação</label>
+                  <select id="cfg-tone" onchange="markAgentSettingsDirty()" class="w-full min-h-[38px] px-3 py-2 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs text-[#F8FAFC] outline-none focus:border-[#10B981] cursor-pointer">
+                    <option value="natural" ${backendConfig.tone === 'natural' ? 'selected' : ''}>Natural e amigável</option>
+                    <option value="profissional" ${backendConfig.tone === 'profissional' ? 'selected' : ''}>Profissional</option>
+                    <option value="objetivo" ${backendConfig.tone === 'objetivo' ? 'selected' : ''}>Direto e objetivo</option>
+                  </select>
+                </div>
+
+                <div class="space-y-1.5">
+                  <label class="font-semibold text-[#F8FAFC] block" for="cfg-format">Formato das respostas</label>
+                  <select id="cfg-format" onchange="markAgentSettingsDirty()" class="w-full min-h-[38px] px-3 py-2 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs text-[#F8FAFC] outline-none focus:border-[#10B981] cursor-pointer">
+                    <option value="organizado" ${backendConfig.responseFormat === 'organizado' ? 'selected' : ''}>Texto organizado</option>
+                    <option value="listas" ${backendConfig.responseFormat === 'listas' ? 'selected' : ''}>Listas e tópicos</option>
+                    <option value="passo_a_passo" ${backendConfig.responseFormat === 'passo_a_passo' ? 'selected' : ''}>Explicações passo a passo</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. Contexto e Personalização -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Contexto e Personalização</h4>
+                <span class="text-[10px] text-[#64748B]">Controle real do que é enviado ao modelo</span>
+              </div>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] px-5 py-1 divide-y divide-[#2A2F3A]">
+                ${renderAgentSwitch(
+                  'sw-ctx-routine',
+                  'Resumo da rotina',
+                  'Permite consultar seus horários, hábitos ativos e progresso diário.',
+                  backendConfig.allowRoutineContext !== false,
+                  'allowRoutineContext'
+                )}
+                ${renderAgentSwitch(
+                  'sw-ctx-projects',
+                  'Contexto dos projetos',
+                  'Permite considerar o notebook ativo e suas diretrizes personalizadas.',
+                  backendConfig.allowProjectsContext !== false,
+                  'allowProjectsContext'
+                )}
+                ${renderAgentSwitch(
+                  'sw-ctx-history',
+                  'Histórico da conversa',
+                  'Utiliza mensagens anteriores da sessão atual para manter a continuidade.',
+                  backendConfig.allowHistoryContext !== false,
+                  'allowHistoryContext'
+                )}
+                ${renderAgentSwitch(
+                  'sw-ctx-docs',
+                  'Documentos enviados',
+                  'Permite utilizar o conteúdo de arquivos (PDF, DOCX, TXT) anexados na conversa.',
+                  backendConfig.allowDocumentsContext !== false,
+                  'allowDocumentsContext'
+                )}
+              </div>
+            </div>
+
+            <!-- 4. Autonomia e Autorização (Function Calling) -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Autonomia e Autorização</h4>
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#10B981]/10 border border-[#10B981]/30 text-[10px] font-semibold text-[#34D399]">
+                  Proteção obrigatória
+                </span>
+              </div>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-3">
+                <div class="divide-y divide-[#2A2F3A]">
+                  ${protectedActions.map((act, i) => `
+                    <div class="${i === 0 ? 'pb-2.5' : 'py-2.5'} flex items-center justify-between gap-3">
+                      <div>
+                        <p class="text-xs font-semibold text-[#F8FAFC]">${act.name}</p>
+                        <p class="text-[11px] text-[#64748B]">${act.desc}</p>
+                      </div>
+                      <span class="shrink-0 px-2.5 py-1 rounded-lg bg-[#10B981]/12 border border-[#10B981]/30 text-[11px] font-semibold text-[#34D399]">
+                        Exige confirmação
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>
+                <div class="pt-2 border-t border-[#2A2F3A] flex items-start gap-2 text-[11px] text-[#94A3B8] leading-relaxed">
+                  <span class="shrink-0">${getLucideSvg('shield-check')}</span>
+                  <span>O Gemini pode sugerir alterações e preparar ações, mas nenhuma operação será executada sem a sua autorização explícita no chat.</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 5. Recursos Disponíveis -->
+            <div class="space-y-2">
+              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Recursos Disponíveis</h4>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Conversação por voz</span>
+                    <span class="px-1.5 py-0.5 rounded bg-[#10B981]/10 text-[10px] font-semibold text-[#34D399]">Ativo</span>
+                  </div>
+                  <ul class="text-[11px] text-[#94A3B8] space-y-1">
+                    <li>• Ditado de mensagens</li>
+                    <li>• Interação por áudio ao vivo</li>
+                  </ul>
+                </div>
+
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Análise de documentos</span>
+                    <span class="px-1.5 py-0.5 rounded bg-[#10B981]/10 text-[10px] font-semibold text-[#34D399]">Ativo</span>
+                  </div>
+                  <p class="text-[11px] text-[#94A3B8] leading-relaxed">
+                    Extração local para PDF, DOCX, TXT, MD, CSV e JSON.
+                  </p>
+                </div>
+
+                <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 space-y-2">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-[#F8FAFC]">Integração com rotina</span>
+                    <span class="px-1.5 py-0.5 rounded bg-[#10B981]/10 text-[10px] font-semibold text-[#34D399]">Ativo</span>
+                  </div>
+                  <ul class="text-[11px] text-[#94A3B8] space-y-1">
+                    <li>• Consulta e planejamento</li>
+                    <li>• Propostas mediante aceite</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            <!-- Rodapé fixo com indicador de alterações pendentes -->
+            <div class="sticky bottom-0 pt-3 pb-1 border-t border-[#2A2F3A] flex flex-wrap items-center justify-between gap-3" style="background-color: var(--bg-card);">
+              <span id="agent-footer-sync-status" class="text-[11px] font-medium ${agentSettingsDirty ? 'text-amber-400' : 'text-[#94A3B8]'}">
+                ${agentSettingsDirty ? '● Alterações não salvas' : '✓ Preferências sincronizadas'}
               </span>
-            </div>
-
-            <!-- Cartão 1: Modelo e Estilo de Resposta -->
-            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-4">
-              <div class="flex items-center gap-3">
-                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#172B27]">
-                  ${getLucideSvg('message-square-text')}
-                </div>
-                <div>
-                  <h4 class="text-sm font-bold text-[#F8FAFC]">Inteligência e Estilo de Comunicação</h4>
-                  <p class="text-[11px] text-[#94A3B8]">Escolha como o Gemini responde às suas mensagens e analisa seus documentos.</p>
-                </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="resetAgentSettingsDefaults()" class="min-h-[38px] px-3.5 py-2 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#3A4150] text-xs font-semibold text-[#94A3B8] hover:text-[#F8FAFC] transition">
+                  Restaurar padrão
+                </button>
+                <button type="submit" class="primary-action-btn min-h-[38px] px-5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] text-xs font-bold transition shadow-sm">
+                  Salvar preferências
+                </button>
               </div>
-
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                <div>
-                  <label class="font-semibold text-[#F8FAFC] block mb-1.5" for="cfg-model">Modelo de linguagem</label>
-                  <select id="cfg-model" class="w-full p-2.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#F8FAFC] outline-none focus:border-[#10B981]">
-                  <option value="gemini-3.5-flash-lite" ${backendConfig.model === 'gemini-3.5-flash-lite' ? 'selected' : ''}>Gemini 3.5 Flash Lite (Rápido & Recomendado)</option>
-                  <option value="gemini-3.5-flash" ${backendConfig.model === 'gemini-3.5-flash' ? 'selected' : ''}>Gemini 3.5 Flash (Análise Profunda)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label class="font-semibold text-[#F8FAFC] block mb-1.5" for="cfg-style">Estilo das respostas</label>
-                  <select id="cfg-style" class="w-full p-2.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#F8FAFC] outline-none focus:border-[#10B981]">
-                    <option value="direto" ${currentStyle === 'direto' ? 'selected' : ''}>Direto e objetivo (respostas curtas)</option>
-                    <option value="equilibrado" ${currentStyle === 'equilibrado' ? 'selected' : ''}>Equilibrado (claro e prático)</option>
-                    <option value="detalhado" ${currentStyle === 'detalhado' ? 'selected' : ''}>Detalhado (passo a passo completo)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <!-- Cartão 2: Contexto e Governança -->
-            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-3">
-              <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Contexto & Governança Humana</h4>
-
-              <div class="divide-y divide-[#2A2F3A]">
-                <div class="py-3 flex items-center justify-between gap-4">
-                  <div>
-                    <label for="cfg-routine-context" class="text-[13px] font-semibold text-[#F8FAFC] cursor-pointer block">Usar resumo da rotina como contexto</label>
-                    <p class="text-[11px] text-[#94A3B8] mt-0.5">Permite que o agente veja seus horários e progresso do dia para sugerir ajustes inteligentes.</p>
-                  </div>
-                  <input id="cfg-routine-context" type="checkbox" ${autoContext ? 'checked' : ''} class="h-4 w-4 accent-[#10B981] rounded cursor-pointer" />
-                </div>
-
-                <div class="pt-3 flex items-center justify-between gap-4">
-                  <div>
-                    <span class="text-[13px] font-semibold text-[#F8FAFC] block">Confirmação obrigatória para ações</span>
-                    <p class="text-[11px] text-[#94A3B8] mt-0.5">Toda criação de tarefa, hábito ou lançamento proposto pelo Gemini exige sua autorização explícita.</p>
-                  </div>
-                  <span class="rounded-md bg-[#172B27] px-2.5 py-1 text-[10px] font-semibold text-[#34D399] shrink-0">Protegido</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between gap-3">
-              <span class="text-[11px] text-[#64748B]">Pronto para uso imediato no chat sem necessidade de convite.</span>
-              <button type="submit" class="primary-action-btn min-h-[38px] px-5 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] font-bold transition">
-                Salvar preferências
-              </button>
             </div>
           </form>
         `;
@@ -6400,16 +6549,49 @@ if (window.pdfjsLib) {
       }
     }
 
-        function saveGeminiSettingsForm(e) {
+           function markAgentSettingsDirty() {
+      agentSettingsDirty = true;
+      const footerEl = document.getElementById('agent-footer-sync-status');
+      const topEl = document.getElementById('agent-top-sync-status');
+      if (footerEl) {
+        footerEl.textContent = '● Alterações não salvas';
+        footerEl.className = 'text-[11px] font-medium text-amber-400';
+      }
+      if (topEl) {
+        topEl.textContent = 'Alterações pendentes';
+        topEl.className = 'text-xs font-semibold text-amber-400';
+      }
+    }
+
+    function toggleAgentContextPref(key) {
+      const currentVal = backendConfig[key] !== false;
+      backendConfig[key] = !currentVal;
+      saveBackendConfig(backendConfig);
+      agentSettingsDirty = false;
+      switchSettingsTab('ia');
+    }
+
+    function resetAgentSettingsDefaults() {
+      saveBackendConfig({ ...DEFAULT_BACKEND_CONFIG });
+      agentSettingsDirty = false;
+      switchSettingsTab('ia');
+      showToast('Preferências do Agente Gemini restauradas ao padrão.', null, 'info');
+    }
+
+    function saveGeminiSettingsForm(e) {
       e.preventDefault();
       saveBackendConfig({
+        ...backendConfig,
         chatEndpoint: '/api/chat',
         inviteCode: '',
-        model: document.getElementById('cfg-model')?.value || 'gemini-2.5-flash',
-        responseStyle: document.getElementById('cfg-style')?.value || 'equilibrado',
-        useRoutineContext: Boolean(document.getElementById('cfg-routine-context')?.checked)
+        model: document.getElementById('cfg-model')?.value || 'gemini-3.5-flash-lite',
+        detailLevel: document.getElementById('cfg-detail')?.value || 'equilibrado',
+        tone: document.getElementById('cfg-tone')?.value || 'natural',
+        responseFormat: document.getElementById('cfg-format')?.value || 'organizado'
       });
       localStorage.removeItem('nexus_invite_code');
+      agentSettingsDirty = false;
+      switchSettingsTab('ia');
       showToast('Preferências do Agente Gemini salvas!', null, 'success');
     }
 
