@@ -889,7 +889,3 @@
   min-height: 0 !important;
   overflow-y: auto !important;
 }
-.ux-modal-backdrop.hidden,
-.hidden {
-  display: none !important;
-}
