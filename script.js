@@ -2357,10 +2357,10 @@ if (window.pdfjsLib) {
         el.classList.remove('is-entering');
       });
       
-            isSidebarCollapsed = false;
+       isSidebarCollapsed = false;
       const sb = document.getElementById('main-sidebar');
       if (sb) {
-        sb.classList.remove('w-16');
+        sb.classList.remove('w-16', 'is-collapsed');
         sb.classList.add('w-60');
         sb.querySelectorAll('.sidebar-label').forEach(el => el.classList.remove('hidden'));
       }
@@ -2399,15 +2399,16 @@ if (window.pdfjsLib) {
       }
     }
 
-    function toggleMainSidebar() {
+       function toggleMainSidebar() {
       const sb = document.getElementById('main-sidebar');
+      if (!sb) return;
       isSidebarCollapsed = !isSidebarCollapsed;
       if (isSidebarCollapsed) {
         sb.classList.remove('w-60');
-        sb.classList.add('w-16');
+        sb.classList.add('w-16', 'is-collapsed');
         sb.querySelectorAll('.sidebar-label').forEach(el => el.classList.add('hidden'));
       } else {
-        sb.classList.remove('w-16');
+        sb.classList.remove('w-16', 'is-collapsed');
         sb.classList.add('w-60');
         sb.querySelectorAll('.sidebar-label').forEach(el => el.classList.remove('hidden'));
       }
