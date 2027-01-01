@@ -900,7 +900,20 @@
 }
 
 @media (min-width: 768px) {
+  #main-sidebar:not(.w-16) {
+    width: 240px !important;
+    min-width: 240px !important;
+  }
+
   #main-sidebar:not(.w-16) .sidebar-label {
     display: inline-block !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    width: auto !important;
+  }
+
+  #main-sidebar.w-16 {
+    width: 64px !important;
+    min-width: 64px !important;
   }
 }
