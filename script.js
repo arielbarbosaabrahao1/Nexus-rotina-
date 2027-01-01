@@ -7715,6 +7715,43 @@ function removeInboxTask(id) {
   showToast('Tarefa removida da Caixa de Entrada.', null, 'info');
 }
 
+function promoteInboxToRoutine(id) {
+  const user = getCurrentUser();
+  if (!user || !Array.isArray(user.inboxTasks)) return;
+
+  const task = user.inboxTasks.find(t => String(t.id) === String(id));
+  if (!task) return;
+
+  // Abre a gaveta "Criar novo hábito" e foca no título
+  if (typeof toggleHabitFormDrawer === 'function') {
+    toggleHabitFormDrawer(true, true);
+  } else {
+    const body = document.getElementById('habit-form-drawer-body');
+    if (body) body.classList.remove('hidden');
+  }
+
+  // Preenche o nome e a prioridade da tarefa no formulário
+  const titleInput = document.getElementById('routine-title-input');
+  const prioritySelect = document.getElementById('routine-priority-input');
+
+  if (titleInput) {
+    titleInput.value = task.title;
+    titleInput.focus();
+  }
+  if (prioritySelect && task.priority) {
+    prioritySelect.value = task.priority;
+  }
+
+  // Remove da Caixa de Entrada e atualiza a tela
+  user.inboxTasks = user.inboxTasks.filter(t => String(t.id) !== String(id));
+  saveCurrentUser(user);
+  renderInboxTasks();
+
+  // Rola suavemente até o formulário aberto
+  document.getElementById('habit-form-drawer-body')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  showToast('Título enviado para o formulário de hábito. Defina o horário e salve!', null, 'info');
+}
+
 function renderInboxTasks() {
   const user = getCurrentUser();
   const box = document.getElementById('inbox-tasks-list');
