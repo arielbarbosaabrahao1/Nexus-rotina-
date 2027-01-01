@@ -1213,210 +1213,294 @@
       </div>
 
       
-          <div id="view-rotina" class="hidden max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
-            
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div class="space-y-1">
-                <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#F8FAFC]">
-                  Agenda de Rotina
-                  </h2>
-            <button type="button" id="btn-sync-google-calendar" onclick="syncRoutineWithGoogleCalendar()" class="min-h-[34px] px-3.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/40 hover:bg-sky-500/25 text-xs font-bold text-sky-300 transition">
-            📅 Sincronizar Google Agenda
-             </button>
+         <div id="view-rotina" class="hidden max-w-6xl mx-auto px-4 sm:px-8 py-6 sm:py-8 space-y-6">
+  
+  <!-- 1. CABEÇALHO REORGANIZADO -->
+  <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+    <div class="space-y-1">
+      <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#F8FAFC]">
+        Agenda de Rotina
+      </h2>
+      <p class="text-xs sm:text-sm text-[#94A3B8]">
+        Comece adicionando um hábito ou escolha uma sugestão pronta abaixo.
+      </p>
+    </div>
 
-         <!-- CAPTURA RÁPIDA EM LINGUAGEM NATURAL (ESTILO TODOIST) -->!
+    <div class="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+      <button type="button" id="btn-sync-google-calendar" onclick="syncRoutineWithGoogleCalendar()" class="min-h-[40px] px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-400/40 hover:bg-sky-500/25 text-xs font-bold text-sky-300 flex items-center gap-2 transition">
+        <span>📅</span>
+        <span>Sincronizar Google Agenda</span>
+      </button>
 
-                <p class="text-xs sm:text-sm text-[#94A3B8]">
-                  Comece adicionando um hábito ou escolha uma sugestão pronta abaixo.
-                </p>
-              </div>
+      <button type="button" onclick="openDailyReviewModal()" class="min-h-[40px] px-4 py-2 rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 hover:bg-[#10B981]/20 text-xs font-bold text-[#34D399] flex items-center gap-2 transition">
+        <svg class="w-4 h-4 text-[#34D399]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        <span>Revisão do Dia</span>
+      </button>
 
-              <div class="flex items-center gap-2.5 self-start sm:self-auto">
-                <!-- Única ação principal no topo -->
-                <button type="button" onclick="openDailyReviewModal()" class="min-h-[40px] px-4 py-2 rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 hover:bg-[#10B981]/20 text-xs font-bold text-[#34D399] flex items-center gap-2 transition">
-                  <svg class="w-4 h-4 text-[#34D399]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-                  <span>Revisão do Dia</span>
-                </button>
+      <!-- Menu agrupado Mais opções -->
+      <div class="relative" id="routine-more-wrapper">
+        <button type="button" onclick="toggleRoutineMoreMenu(event)" aria-haspopup="true" aria-expanded="false" id="routine-more-btn" class="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] flex items-center gap-1.5 transition">
+          <span>Mais opções</span>
+          <svg class="w-3.5 h-3.5 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
 
-                <!-- Menu agrupado para as outras 4 funções secundárias -->
-                <div class="relative" id="routine-more-wrapper">
-                  <button type="button" onclick="toggleRoutineMoreMenu(event)" aria-haspopup="true" aria-expanded="false" id="routine-more-btn" class="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] flex items-center gap-1.5 transition">
-                    <span>Mais opções</span>
-                    <svg class="w-3.5 h-3.5 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
-                  </button>
-
-                  <div id="routine-more-menu" class="hidden absolute right-0 mt-2 w-56 rounded-2xl border border-[#2A2F3A] bg-[#1A1D24] p-1.5 shadow-2xl z-40 space-y-1 text-xs">
-                    <button type="button" onclick="closeRoutineMoreMenu(); enableBrowserReminders()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#14171D] text-[#F8FAFC] flex items-center gap-2.5 transition">
-                      <svg class="w-4 h-4 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                      <span>Ativar Lembretes</span>
-                    </button>
-                    <button type="button" onclick="closeRoutineMoreMenu(); exportRoutineICS()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#14171D] text-[#F8FAFC] flex items-center gap-2.5 transition">
-                      <svg class="w-4 h-4 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
-                      <span>Exportar Calendário (.ics)</span>
-                    </button>
-                    <div class="border-t border-[#2A2F3A] my-1"></div>
-                    <button type="button" onclick="closeRoutineMoreMenu(); openPersonalModal(event)" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#10B981]/10 text-[#34D399] font-medium flex items-center gap-2.5 transition">
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/></svg>
-                      <span>Treino & Cargas</span>
-                    </button>
-                    <button type="button" onclick="closeRoutineMoreMenu(); openDietModal(event)" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#10B981]/10 text-[#34D399] font-medium flex items-center gap-2.5 transition">
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"/></svg>
-                      <span>Sugestão Nutricional</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-           <!-- ÁREA DE CONFIGURAÇÃO & CAPTURA (VISUAL SECUNDÁRIO DISCRETO) -->
-    <div class="space-y-2.5">
-      <!-- NÍVEL 1: CAIXA DE ENTRADA RECOLHÍVEL -->
-      <div class="rounded-2xl border border-[#2A2F3A]/80 bg-[#14171D]/65 hover:border-[#2A2F3A] transition">
-        <div onclick="toggleInboxDrawer()" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleInboxDrawer();}" class="w-full px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3 cursor-pointer select-none">
-          <div class="flex flex-wrap items-center gap-2.5 min-w-0">
-            <span class="w-2 h-2 rounded-full bg-[#10B981]/80 shrink-0"></span>
-            <span class="text-xs sm:text-sm font-semibold text-[#F8FAFC]">Caixa de Entrada</span>
-            <span id="inbox-summary-text" class="text-xs text-[#94A3B8]">0 tarefas pendentes</span>
-          </div>
-          <div class="flex items-center gap-2.5 shrink-0">
-            <button type="button" onclick="event.stopPropagation(); toggleInboxDrawer(true, true);" class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24]/90 hover:border-[#10B981]/50 text-xs font-semibold text-[#34D399] transition">
-              + Tarefa rápida
-            </button>
-            <svg id="inbox-drawer-chevron" class="w-4 h-4 text-[#64748B] transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-          </div>
-        </div>
-
-        <div id="inbox-drawer-body" class="nexus-drawer-body">
-          <div class="nexus-drawer-inner">
-            <div class="px-4 sm:px-5 pb-4 pt-3 border-t border-[#2A2F3A]/70 space-y-3 bg-[#14171D]/90 rounded-b-2xl">
-              <form onsubmit="addInboxTask(event)" class="flex items-center gap-2">
-                <input id="inbox-task-input" type="text" maxlength="120" placeholder="Ex: Comprar pilha, pagar boleto, ligar para clínica..." class="flex-1 min-h-[38px] px-3.5 py-2 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] text-xs text-[#F8FAFC] placeholder-[#64748B] focus:border-[#10B981] outline-none" />
-                <button type="submit" class="primary-action-btn min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-[#0F1115] text-xs font-bold shrink-0">+ Anotar</button>
-              </form>
-              <div id="inbox-tasks-list" class="space-y-2"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- NÍVEL 2: CRIAR NOVO HÁBITO RECOLHÍVEL -->
-      <div class="rounded-2xl border border-[#2A2F3A]/80 bg-[#14171D]/65 hover:border-[#2A2F3A] transition">
-        <div onclick="toggleHabitFormDrawer()" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleHabitFormDrawer();}" class="w-full px-4 sm:px-5 py-3 flex items-center justify-between gap-3 cursor-pointer select-none">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-6 h-6 rounded-lg border border-[#2A2F3A] bg-[#1A1D24] text-[#34D399] flex items-center justify-center text-xs font-bold shrink-0">+</span>
-            <div class="min-w-0">
-              <span class="text-xs sm:text-sm font-semibold text-[#F8FAFC] block">Criar novo hábito</span>
-              <span class="text-[11px] text-[#64748B] hidden sm:block">Defina atividades recorrentes com horários e dias da semana</span>
-            </div>
-          </div>
-          <div class="flex items-center gap-2.5 shrink-0">
-            <span class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24]/90 text-xs font-semibold text-[#94A3B8]">+ Novo</span>
-            <svg id="habit-form-chevron" class="w-4 h-4 text-[#64748B] transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-          </div>
-        </div>
-
-        <div id="habit-form-drawer-body" class="nexus-drawer-body">
-          <div class="nexus-drawer-inner">
-            <form onsubmit="addRoutineItem(event)" class="p-4 sm:p-5 border-t border-[#2A2F3A]/70 bg-[#14171D]/90 rounded-b-2xl space-y-4">
-              <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-                <div class="md:col-span-6">
-                  <label for="routine-title-input" class="sr-only">Nome da atividade</label>
-                  <input id="routine-title-input" type="text" required maxlength="120" placeholder="O que você quer fazer? (Ex: Ler 20 min, Treinar...)" class="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] text-xs text-[#F8FAFC] placeholder-[#64748B] focus:border-[#10B981] outline-none" />
-                </div>
-
-                <div class="md:col-span-4 grid grid-cols-2 gap-2.5">
-                  <div class="relative">
-                    <label for="routine-time-input" class="sr-only">Horário de início</label>
-                    <input id="routine-time-input" type="text" inputmode="numeric" maxlength="5" value="08:00" oninput="formatTimeMask(this)" placeholder="Início (08:00)" class="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] text-xs font-mono text-[#F8FAFC] focus:border-[#10B981] outline-none" />
-                  </div>
-                  <div class="relative">
-                    <label for="routine-endtime-input" class="sr-only">Horário de término</label>
-                    <input id="routine-endtime-input" type="text" inputmode="numeric" maxlength="5" oninput="formatTimeMask(this)" placeholder="Fim (opcional)" class="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] text-xs font-mono text-[#F8FAFC] placeholder-[#64748B] focus:border-[#10B981] outline-none" />
-                  </div>
-                </div>
-
-                <div class="md:col-span-2">
-                  <button type="submit" class="primary-action-btn w-full min-h-[40px] px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-[#0F1115] text-xs font-bold">+ Adicionar</button>
-                </div>
-              </div>
-
-                <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div id="new-routine-days" class="flex flex-wrap items-center gap-1.5 text-xs">
-                  <label class="cursor-pointer"><input type="checkbox" value="1" checked class="sr-only peer" /><span class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#94A3B8] font-semibold block transition">Seg</span></label>
-                  <label class="cursor-pointer"><input type="checkbox" value="2" checked class="sr-only peer" /><span class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#94A3B8] font-semibold block transition">Ter</span></label>
-                  <label class="cursor-pointer"><input type="checkbox" value="3" checked class="sr-only peer" /><span class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#94A3B8] font-semibold block transition">Qua</span></label>
-                  <label class="cursor-pointer"><input type="checkbox" value="4" checked class="sr-only peer" /><span class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#94A3B8] font-semibold block transition">Qui</span></label>
-                  <label class="cursor-pointer"><input type="checkbox" value="5" checked class="sr-only peer" /><span class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#94A3B8] font-semibold block transition">Sex</span></label>
-                  <label class="cursor-pointer"><input type="checkbox" value="6" class="sr-only peer" /><span class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#94A3B8] font-semibold block transition">Sáb</span></label>
-                  <label class="cursor-pointer"><input type="checkbox" value="0" class="sr-only peer" /><span class="px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-[#94A3B8] font-semibold block transition">Dom</span></label>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-3 text-[11px] text-[#64748B]">
-                  <div class="flex items-center gap-1.5">
-                    <label for="routine-category-input" class="text-[#94A3B8] font-medium">Categoria:</label>
-                    <select id="routine-category-input" class="px-2.5 py-1 rounded-lg bg-[#1A1D24] border border-[#2A2F3A] text-[#F8FAFC] text-[11px] font-medium focus:border-[#10B981] outline-none">
-                      <option value="Geral">Geral</option>
-                      <option value="Estudos">Estudos</option>
-                      <option value="Saúde">Saúde</option>
-                      <option value="Exercícios">Exercícios</option>
-                      <option value="Pessoal">Pessoal</option>
-                    </select>
-                  </div>
-                  <span class="hidden sm:inline text-[#2A2F3A]">|</span>
-                  <div class="flex items-center gap-2">
-                    <button type="button" onclick="selectRoutinePresetDays([1,2,3,4,5])" class="text-[#34D399] hover:underline font-semibold">Seg–Sex</button>
-                    <span>•</span>
-                    <button type="button" onclick="selectRoutinePresetDays([0,1,2,3,4,5,6])" class="text-[#34D399] hover:underline font-semibold">Todos os dias</button>
-                  </div>
-                </div>
-              </div>
-            </form>
-          </div>
+        <div id="routine-more-menu" class="hidden absolute right-0 mt-2 w-56 rounded-2xl border border-[#2A2F3A] bg-[#1A1D24] p-1.5 shadow-2xl z-40 space-y-1 text-xs">
+          <button type="button" onclick="closeRoutineMoreMenu(); enableBrowserReminders()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#14171D] text-[#F8FAFC] flex items-center gap-2.5 transition">
+            <svg class="w-4 h-4 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span>Ativar Lembretes</span>
+          </button>
+          <button type="button" onclick="closeRoutineMoreMenu(); exportRoutineICS()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#14171D] text-[#F8FAFC] flex items-center gap-2.5 transition">
+            <svg class="w-4 h-4 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
+            <span>Exportar Calendário (.ics)</span>
+          </button>
+          <div class="border-t border-[#2A2F3A] my-1"></div>
+          <button type="button" onclick="closeRoutineMoreMenu(); openPersonalModal(event)" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#10B981]/10 text-[#34D399] font-medium flex items-center gap-2.5 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/></svg>
+            <span>Treino & Cargas</span>
+          </button>
+          <button type="button" onclick="closeRoutineMoreMenu(); openDietModal(event)" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-[#10B981]/10 text-[#34D399] font-medium flex items-center gap-2.5 transition">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"/></svg>
+            <span>Sugestão Nutricional</span>
+          </button>
         </div>
       </div>
     </div>
+  </div>
 
-            <div id="specialist-plans-container" class="space-y-4"></div>
+  <!-- 2. VISÃO GERAL DO DIA (4 INDICADORES COMPACTOS) -->
+  <div class="space-y-2.5">
+    <h3 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Visão geral do dia</h3>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex items-center gap-3.5">
+        <div class="w-10 h-10 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 flex items-center justify-center text-[#34D399] shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        </div>
+        <div>
+          <p class="text-[11px] text-[#94A3B8]">Hábitos concluídos</p>
+          <p id="overview-habits-done" class="text-base font-extrabold text-[#F8FAFC] mt-0.5">0 de 0</p>
+        </div>
+      </div>
 
-            <!-- 4. SEUS HÁBITOS (COM ESTADO VAZIO ORIENTATIVO E SUGESTÕES EMBUTIDAS) -->
-            <div class="space-y-3">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <h3 class="text-sm font-bold text-[#F8FAFC]">Seus Hábitos</h3>
-                  <span id="routine-active-count" class="text-xs text-[#64748B]"></span>
-                </div>
-              </div>
+      <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex items-center gap-3.5">
+        <div class="w-10 h-10 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] flex items-center justify-center text-[#94A3B8] shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        </div>
+        <div>
+          <p class="text-[11px] text-[#94A3B8]">Tarefas pendentes</p>
+          <p id="overview-inbox-pending" class="text-base font-extrabold text-[#F8FAFC] mt-0.5">0</p>
+        </div>
+      </div>
 
-              <!-- Sugestões discretas dentro do fluxo (somem assim que o usuário cria hábitos) -->
-              <div id="routine-onboarding-box" class="rounded-2xl border border-dashed border-[#2A2F3A] bg-[#14171D]/60 p-5 text-center space-y-3">
-                <p class="text-xs text-[#94A3B8]">
-                  Você ainda não tem hábitos cadastrados. Comece com um clique usando uma ideia pronta:
-                </p>
-                <div class="flex flex-wrap justify-center gap-2 text-xs">
-                  <button type="button" onclick="quickAddRoutine('Estudar programação', '08:00', [1,2,3,4,5])" class="px-3 py-1.5 rounded-full bg-[#1A1D24] border border-[#2A2F3A] hover:border-[#10B981] text-[#94A3B8] hover:text-[#34D399] transition">+ Estudar programação (08:00)</button>
-                  <button type="button" onclick="quickAddRoutine('Academia / Treino', '18:00', [1,3,5])" class="px-3 py-1.5 rounded-full bg-[#1A1D24] border border-[#2A2F3A] hover:border-[#10B981] text-[#94A3B8] hover:text-[#34D399] transition">+ Academia (18:00)</button>
-                  <button type="button" onclick="quickAddRoutine('Ler 20 min', '21:00', [0,1,2,3,4,5,6])" class="px-3 py-1.5 rounded-full bg-[#1A1D24] border border-[#2A2F3A] hover:border-[#10B981] text-[#94A3B8] hover:text-[#34D399] transition">+ Ler 20 min (21:00)</button>
-                </div>
-              </div>
+      <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex items-center gap-3.5">
+        <div class="w-10 h-10 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] flex items-center justify-center text-[#94A3B8] shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        </div>
+        <div>
+          <p class="text-[11px] text-[#94A3B8]">Tempo planejado</p>
+          <p id="overview-planned-time" class="text-base font-extrabold text-[#F8FAFC] mt-0.5">0h00</p>
+        </div>
+      </div>
 
-              <div id="routine-list-container" class="space-y-2.5"></div>
+      <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 flex items-center gap-3.5">
+        <div class="w-10 h-10 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] flex items-center justify-center text-[#94A3B8] shrink-0">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="text-[11px] text-[#94A3B8]">Próxima atividade</p>
+          <p id="overview-next-activity" class="inline-block max-w-full truncate mt-1 px-2 py-0.5 rounded-md bg-[#10B981]/10 border border-[#10B981]/25 text-xs font-bold text-[#34D399]">
+            Concluído por hoje
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. CAIXA DE ENTRADA (EXPANSÍVEL SOB DEMANDA) -->
+  <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] overflow-hidden">
+    <div onclick="toggleInboxDrawer()" class="px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#1A1D24]/60 transition">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+        <span class="text-sm font-bold text-[#F8FAFC]">Caixa de Entrada</span>
+        <span id="inbox-summary-text" class="text-xs text-[#94A3B8]">0 tarefas pendentes</span>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="event.stopPropagation(); toggleInboxDrawer(true, true)" class="min-h-[32px] px-3 py-1 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+          + Tarefa rápida
+        </button>
+        <svg id="inbox-drawer-chevron" class="w-4 h-4 text-[#94A3B8] transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+      </div>
+    </div>
+
+    <div id="inbox-drawer-body" class="hidden border-t border-[#2A2F3A] p-5 space-y-4 bg-[#0F1115]/40">
+      <form onsubmit="addInboxTask(event)" class="flex flex-col sm:flex-row gap-2.5">
+        <input id="inbox-task-input" type="text" maxlength="120" placeholder="Descarregue uma ideia ou tarefa rápida..." required class="flex-1 px-3.5 py-2.5 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] text-xs text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#10B981] outline-none" />
+        <select id="inbox-task-priority" aria-label="Prioridade" class="px-3 py-2.5 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] text-xs text-[#F8FAFC] focus:border-[#10B981] outline-none">
+          <option value="Média" selected>Prioridade: Média</option>
+          <option value="Alta">Prioridade: Alta</option>
+          <option value="Baixa">Prioridade: Baixa</option>
+        </select>
+        <button type="submit" class="min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-[#0F1115] text-xs font-bold transition">
+          + Anotar
+        </button>
+      </form>
+      <div id="inbox-tasks-list" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- 4. CRIAR NOVO HÁBITO (EXPANSÍVEL E ORGANIZADO EM 3 GRUPOS) -->
+  <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] overflow-hidden">
+    <div onclick="toggleHabitFormDrawer()" class="px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#1A1D24]/60 transition">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="w-8 h-8 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] flex items-center justify-center text-sm font-bold text-[#94A3B8] shrink-0">+</span>
+        <div class="min-w-0">
+          <h3 class="text-sm font-bold text-[#F8FAFC]">Criar novo hábito</h3>
+          <p class="text-xs text-[#94A3B8] truncate">Defina atividades recorrentes com horários e dias da semana</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" onclick="event.stopPropagation(); toggleHabitFormDrawer(true, true)" class="min-h-[32px] px-3 py-1 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+          + Novo
+        </button>
+        <svg id="habit-form-chevron" class="w-4 h-4 text-[#94A3B8] transition-transform duration-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+      </div>
+    </div>
+
+    <div id="habit-form-drawer-body" class="hidden border-t border-[#2A2F3A] p-5 bg-[#0F1115]/40">
+      <form onsubmit="addRoutineItem(event)" class="space-y-5 text-xs">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          
+          <!-- Grupo 1: Informações Básicas -->
+          <div class="rounded-2xl border border-[#2A2F3A] bg-[#1A1D24] p-4 space-y-3">
+            <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#34D399]">1. Informações básicas</h4>
+            <div>
+              <label for="routine-title-input" class="block font-semibold text-[#94A3B8] mb-1">Nome do hábito *</label>
+              <input id="routine-title-input" type="text" required maxlength="120" placeholder="Ex: Estudar programação" class="w-full px-3 py-2 rounded-xl bg-[#14171D] border border-[#2A2F3A] text-[#F8FAFC] focus:border-[#10B981] outline-none" />
             </div>
-
-                        <!-- 5. LINHA DO TEMPO COMPACTA COM ALTERNADOR HOJE | SEMANA -->
-            <div class="space-y-3 pt-2">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-3">
-                  <h3 id="timeline-section-title" class="text-sm font-bold text-[#F8FAFC]">Linha do Tempo de Hoje</h3>
-                  <div class="inline-flex rounded-xl bg-[#0F1115] border border-[#2A2F3A] p-0.5 text-[11px]">
-                    <button type="button" id="timeline-mode-today" onclick="setRoutineTimelineMode('today')" class="px-2.5 py-1 rounded-lg bg-[#10B981] text-[#0F1115] font-bold transition">Hoje</button>
-                    <button type="button" id="timeline-mode-week" onclick="setRoutineTimelineMode('week')" class="px-2.5 py-1 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC] font-semibold transition">Semana (Seg–Dom)</button>
-                  </div>
-                </div>
-                <span id="timeline-today-badge" class="text-[11px] font-mono text-[#34D399]"></span>
-              </div>
-              <div id="routine-timeline-container" class="rounded-2xl bg-[#14171D] border border-[#2A2F3A] p-3.5 space-y-2"></div>
+            <div>
+              <label for="routine-desc-input" class="block font-semibold text-[#94A3B8] mb-1">Descrição opcional</label>
+              <input id="routine-desc-input" type="text" maxlength="160" placeholder="Ex: Focar em algoritmos e projetos" class="w-full px-3 py-2 rounded-xl bg-[#14171D] border border-[#2A2F3A] text-[#F8FAFC] focus:border-[#10B981] outline-none" />
             </div>
-
+            <div>
+              <label for="routine-category-input" class="block font-semibold text-[#94A3B8] mb-1">Categoria</label>
+              <select id="routine-category-input" class="w-full px-3 py-2 rounded-xl bg-[#14171D] border border-[#2A2F3A] text-[#F8FAFC] focus:border-[#10B981] outline-none">
+                <option value="Geral">Geral</option>
+                <option value="Estudos">Estudos</option>
+                <option value="Saúde">Saúde</option>
+                <option value="Exercícios">Exercícios</option>
+                <option value="Pessoal">Pessoal</option>
+              </select>
+            </div>
           </div>
+
+          <!-- Grupo 2: Agendamento -->
+          <div class="rounded-2xl border border-[#2A2F3A] bg-[#1A1D24] p-4 space-y-3">
+            <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#34D399]">2. Agendamento</h4>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div>
+                <label for="routine-time-input" class="block font-semibold text-[#94A3B8] mb-1">Horário inicial</label>
+                <input id="routine-time-input" type="text" required maxlength="5" value="08:00" oninput="formatTimeMask(this)" placeholder="08:00" class="w-full px-3 py-2 rounded-xl bg-[#14171D] border border-[#2A2F3A] text-[#F8FAFC] font-mono focus:border-[#10B981] outline-none" />
+              </div>
+              <div>
+                <label for="routine-endtime-input" class="block font-semibold text-[#94A3B8] mb-1">Horário final</label>
+                <input id="routine-endtime-input" type="text" maxlength="5" oninput="formatTimeMask(this)" placeholder="09:00" class="w-full px-3 py-2 rounded-xl bg-[#14171D] border border-[#2A2F3A] text-[#F8FAFC] font-mono focus:border-[#10B981] outline-none" />
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="font-semibold text-[#94A3B8]">Dias da semana</span>
+                <div class="flex items-center gap-1.5 text-[11px]">
+                  <button type="button" onclick="selectRoutinePresetDays([1,2,3,4,5])" class="text-[#34D399] hover:underline font-semibold">Seg–Sex</button>
+                  <span class="text-[#64748B]">•</span>
+                  <button type="button" onclick="selectRoutinePresetDays([0,1,2,3,4,5,6])" class="text-[#34D399] hover:underline font-semibold">Todos</button>
+                </div>
+              </div>
+              <div id="new-routine-days" class="grid grid-cols-7 gap-1 text-center">
+                <label class="cursor-pointer"><input type="checkbox" value="1" checked class="sr-only peer" /><span class="block py-1.5 rounded-lg border border-[#2A2F3A] bg-[#14171D] text-[#94A3B8] font-semibold peer-checked:bg-[#10B981] peer-checked:border-[#10B981] peer-checked:text-[#0F1115] transition">Seg</span></label>
+                <label class="cursor-pointer"><input type="checkbox" value="2" checked class="sr-only peer" /><span class="block py-1.5 rounded-lg border border-[#2A2F3A] bg-[#14171D] text-[#94A3B8] font-semibold peer-checked:bg-[#10B981] peer-checked:border-[#10B981] peer-checked:text-[#0F1115] transition">Ter</span></label>
+                <label class="cursor-pointer"><input type="checkbox" value="3" checked class="sr-only peer" /><span class="block py-1.5 rounded-lg border border-[#2A2F3A] bg-[#14171D] text-[#94A3B8] font-semibold peer-checked:bg-[#10B981] peer-checked:border-[#10B981] peer-checked:text-[#0F1115] transition">Qua</span></label>
+                <label class="cursor-pointer"><input type="checkbox" value="4" checked class="sr-only peer" /><span class="block py-1.5 rounded-lg border border-[#2A2F3A] bg-[#14171D] text-[#94A3B8] font-semibold peer-checked:bg-[#10B981] peer-checked:border-[#10B981] peer-checked:text-[#0F1115] transition">Qui</span></label>
+                <label class="cursor-pointer"><input type="checkbox" value="5" checked class="sr-only peer" /><span class="block py-1.5 rounded-lg border border-[#2A2F3A] bg-[#14171D] text-[#94A3B8] font-semibold peer-checked:bg-[#10B981] peer-checked:border-[#10B981] peer-checked:text-[#0F1115] transition">Sex</span></label>
+                <label class="cursor-pointer"><input type="checkbox" value="6" class="sr-only peer" /><span class="block py-1.5 rounded-lg border border-[#2A2F3A] bg-[#14171D] text-[#94A3B8] font-semibold peer-checked:bg-[#10B981] peer-checked:border-[#10B981] peer-checked:text-[#0F1115] transition">Sáb</span></label>
+                <label class="cursor-pointer"><input type="checkbox" value="0" class="sr-only peer" /><span class="block py-1.5 rounded-lg border border-[#2A2F3A] bg-[#14171D] text-[#94A3B8] font-semibold peer-checked:bg-[#10B981] peer-checked:border-[#10B981] peer-checked:text-[#0F1115] transition">Dom</span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Grupo 3: Personalização -->
+          <div class="rounded-2xl border border-[#2A2F3A] bg-[#1A1D24] p-4 space-y-3">
+            <h4 class="text-[11px] font-bold uppercase tracking-wider text-[#34D399]">3. Personalização</h4>
+            <div>
+              <label for="routine-priority-input" class="block font-semibold text-[#94A3B8] mb-1">Prioridade</label>
+              <select id="routine-priority-input" class="w-full px-3 py-2 rounded-xl bg-[#14171D] border border-[#2A2F3A] text-[#F8FAFC] focus:border-[#10B981] outline-none">
+                <option value="Média" selected>Média</option>
+                <option value="Alta">Alta</option>
+                <option value="Baixa">Baixa</option>
+              </select>
+            </div>
+            <div>
+              <label for="routine-duration-input" class="block font-semibold text-[#94A3B8] mb-1">Duração estimada (min)</label>
+              <input id="routine-duration-input" type="number" min="5" step="5" value="60" class="w-full px-3 py-2 rounded-xl bg-[#14171D] border border-[#2A2F3A] text-[#F8FAFC] focus:border-[#10B981] outline-none" />
+            </div>
+            <label class="flex items-center gap-2 pt-1 cursor-pointer text-[#CBD5E1]">
+              <input id="routine-reminder-input" type="checkbox" checked class="accent-[#10B981] rounded cursor-pointer" />
+              <span>Ativar lembrete no horário</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-end gap-2">
+          <button type="button" onclick="toggleHabitFormDrawer(false)" class="min-h-[38px] px-4 py-2 rounded-xl border border-[#2A2F3A] text-[#94A3B8] hover:text-white font-semibold">
+            Cancelar
+          </button>
+          <button type="submit" class="primary-action-btn min-h-[38px] px-5 py-2 rounded-xl bg-[#10B981] hover:bg-[#34D399] text-[#0F1115] font-bold">
+            + Adicionar Hábito
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. SEUS HÁBITOS (CARTÕES COM PROGRESSO SEMANAL) -->
+  <div class="space-y-3">
+    <div class="flex items-center gap-2.5">
+      <h3 class="text-sm font-bold text-[#F8FAFC]">Seus Hábitos</h3>
+      <span id="routine-active-count" class="text-xs text-[#94A3B8]">0 ativos</span>
+    </div>
+
+    <!-- Onboarding rápido caso ainda não exista nenhum hábito -->
+    <div id="routine-onboarding-box" class="hidden rounded-2xl border border-dashed border-[#2A2F3A] bg-[#14171D]/60 p-5 text-center space-y-3">
+      <p class="text-xs text-[#94A3B8]">Você ainda não tem hábitos cadastrados. Comece com um clique usando uma ideia pronta:</p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <button type="button" onclick="quickAddRoutine('Estudar programação', '08:00', [1,2,3,4,5])" class="px-3 py-1.5 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">+ Estudar programação (08:00)</button>
+        <button type="button" onclick="quickAddRoutine('Academia', '18:00', [1,3,5])" class="px-3 py-1.5 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">+ Academia (18:00)</button>
+        <button type="button" onclick="quickAddRoutine('Ler 20 min', '21:00', [0,1,2,3,4,5,6])" class="px-3 py-1.5 rounded-xl bg-[#1A1D24] border border-[#2A2F3A] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">+ Ler 20 min (21:00)</button>
+      </div>
+    </div>
+
+    <div id="routine-list-container" class="space-y-3"></div>
+  </div>
+
+  <!-- Planos de Treino & Nutrição (quando gerados) -->
+  <div id="specialist-plans-container" class="space-y-4"></div>
+
+  <!-- 6. LINHA DO TEMPO DE HOJE (VERTICAL) -->
+  <div class="space-y-3">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-3">
+        <h3 id="timeline-section-title" class="text-sm font-bold text-[#F8FAFC]">Linha do Tempo de Hoje</h3>
+        <div class="inline-flex rounded-xl bg-[#14171D] p-1 border border-[#2A2F3A] text-xs">
+          <button id="timeline-mode-today" type="button" onclick="setRoutineTimelineMode('today')" class="px-2.5 py-1 rounded-lg bg-[#10B981] text-[#0F1115] font-bold transition">Hoje</button>
+          <button id="timeline-mode-week" type="button" onclick="setRoutineTimelineMode('week')" class="px-2.5 py-1 rounded-lg text-[#94A3B8] hover:text-[#F8FAFC] font-semibold transition">Semana (Seg–Dom)</button>
+        </div>
+      </div>
+      <span id="timeline-today-badge" class="text-xs font-mono text-[#34D399]">--:-- agora</span>
+    </div>
+
+    <div id="routine-timeline-container" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5"></div>
+  </div>
+
+</div>
 
       <!-- VIEW: FATURAS DO CARTÃO -->
       <section id="view-faturas" class="hidden flex-1 flex-col p-4 sm:p-6 max-w-6xl w-full mx-auto space-y-5 overflow-y-auto">

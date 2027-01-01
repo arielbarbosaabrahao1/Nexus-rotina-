@@ -3139,53 +3139,75 @@ if (window.pdfjsLib) {
   }
 
     function addRoutineItem(e) {
-      e.preventDefault();
-      const user = getCurrentUser();
-      if (!user) return;
-      const titleInput = document.getElementById('routine-title-input');
-      const timeInput = document.getElementById('routine-time-input');
-      const endTimeInput = document.getElementById('routine-endtime-input');
-      const title = titleInput.value.trim().slice(0, 120);
-      const time = timeInput.value || '08:00';
-      const endTime = endTimeInput.value || '';
-      const selectedDays = Array.from(document.querySelectorAll('#new-routine-days input:checked')).map(cb => Number(cb.value));
-      const category = document.getElementById('routine-category-input')?.value || 'Geral';
+  e.preventDefault();
+  const user = getCurrentUser();
+  if (!user) return;
+  const titleInput = document.getElementById('routine-title-input');
+  const descInput = document.getElementById('routine-desc-input');
+  const timeInput = document.getElementById('routine-time-input');
+  const endTimeInput = document.getElementById('routine-endtime-input');
+  const durationInput = document.getElementById('routine-duration-input');
+  const priorityInput = document.getElementById('routine-priority-input');
 
-      if (!title) return;
-      if (!selectedDays.length) {
-        showToast('Selecione pelo menos 1 dia da semana.', null, 'warning');
-        return;
-      }
-          const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
-    if (!timeRegex.test(time.trim())) {
-      showToast('Digite um horário de início válido (ex: 08:30).', null, 'warning');
+  const title = titleInput.value.trim().slice(0, 120);
+  const description = (descInput?.value || '').trim().slice(0, 160);
+  const time = timeInput.value || '08:00';
+  const endTime = endTimeInput.value || '';
+  const durationMinutes = Number(durationInput?.value) || 60;
+  const priority = priorityInput?.value || 'Média';
+  const selectedDays = Array.from(document.querySelectorAll('#new-routine-days input:checked')).map(cb => Number(cb.value));
+  const category = document.getElementById('routine-category-input')?.value || 'Geral';
+
+  if (!title) return;
+  if (!selectedDays.length) {
+    showToast('Selecione pelo menos 1 dia da semana.', null, 'warning');
+    return;
+  }
+
+  const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!timeRegex.test(time.trim())) {
+    showToast('Digite um horário de início válido (ex: 08:30).', null, 'warning');
+    return;
+  }
+  if (endTime.trim() && !timeRegex.test(endTime.trim())) {
+    showToast('Digite um horário de término válido (ex: 09:30).', null, 'warning');
+    return;
+  }
+
+  if (endTime) {
+    const [sh, sm] = time.split(':').map(Number);
+    const [eh, em] = endTime.split(':').map(Number);
+    if (eh * 60 + em <= sh * 60 + sm) {
+      showToast('O horário de término deve ser posterior ao horário de início.', null, 'warning');
       return;
     }
-    if (endTime.trim() && !timeRegex.test(endTime.trim())) {
-      showToast('Digite um horário de término válido (ex: 09:30).', null, 'warning');
-      return;
-    }
+  }
 
-      if (endTime) {
-        const [sh, sm] = time.split(':').map(Number);
-        const [eh, em] = endTime.split(':').map(Number);
-        if (eh * 60 + em <= sh * 60 + sm) {
-          showToast('O horário de término deve ser posterior ao horário de início.', null, 'warning');
-          return;
-        }
-      }
+  user.routines.push({
+    id: 'rot_' + Date.now(),
+    title,
+    description,
+    time,
+    endTime,
+    daysOfWeek: selectedDays,
+    category,
+    priority,
+    durationMinutes
+  });
+  user.routines.sort((a, b) => a.time.localeCompare(b.time));
+  saveCurrentUser(user);
 
-      user.routines.push({ id: 'rot_' + Date.now(), title, time, endTime, daysOfWeek: selectedDays, category });
-      user.routines.sort((a, b) => a.time.localeCompare(b.time));
-      saveCurrentUser(user);
-      titleInput.value = '';
-      endTimeInput.value = '';
-      renderRoutineManager();
-      renderDailyChecklist();
-      refreshAnalyticsViews();
-      pulseChangeAwareness('toggle-checklist-btn');
-      showToast(`Atividade "${title}" adicionada!`, null, 'success');
-    }
+  titleInput.value = '';
+  if (descInput) descInput.value = '';
+  endTimeInput.value = '';
+  toggleHabitFormDrawer(false);
+
+  renderRoutineManager();
+  renderDailyChecklist();
+  refreshAnalyticsViews();
+  pulseChangeAwareness('toggle-checklist-btn');
+  showToast(`Atividade "${title}" adicionada!`, null, 'success');
+}
 
       function editRoutineItem(id) {
       const user = getCurrentUser();
@@ -3323,18 +3345,96 @@ if (window.pdfjsLib) {
       renderRoutineManager();
     }
 
-        function toggleRoutineLog(routineId) {
-      const user = getCurrentUser();
-      if (!user) return;
-      const today = getLocalDateISO();
-      if (!user.logs[today] || Array.isArray(user.logs[today])) user.logs[today] = {};
-      user.logs[today][routineId] = !user.logs[today][routineId];
-      saveCurrentUser(user);
-      renderDailyChecklist();
-      renderRoutineManager();
-      refreshAnalyticsViews();
-      checkHardDaySuggestion();
+       function toggleRoutineLog(routineId) {
+  const user = getCurrentUser();
+  if (!user) return;
+  const targetDate = activeDateStr || getLocalDateISO();
+  if (!user.logs[targetDate] || Array.isArray(user.logs[targetDate])) user.logs[targetDate] = {};
+  user.logs[targetDate][routineId] = !user.logs[targetDate][routineId];
+  saveCurrentUser(user);
+  renderDailyChecklist();
+  renderRoutineManager();
+  refreshAnalyticsViews();
+  checkHardDaySuggestion();
+}
+
+    function getWeeklyHabitProgress(user, habit) {
+  const days = Array.isArray(habit.daysOfWeek) && habit.daysOfWeek.length ? habit.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
+  const now = new Date();
+  const day = now.getDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  const monday = new Date(now);
+  monday.setDate(now.getDate() + diffToMonday);
+
+  let doneCount = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + i);
+    const iso = getLocalDateISO(d);
+    const log = user.logs?.[iso];
+    const isDone = Array.isArray(log) ? log.includes(habit.id) : Boolean(log && log[habit.id]);
+    if (isDone) doneCount++;
+  }
+  return { done: doneCount, total: days.length };
+}
+
+function renderRoutineOverviewBar() {
+  const user = getCurrentUser();
+  if (!user) return;
+
+  const todayISO = getLocalDateISO(new Date());
+  const todayDow = new Date().getDay();
+  const dayLog = user.logs?.[todayISO] || {};
+  const isHabitDoneToday = (id) => Array.isArray(dayLog) ? dayLog.includes(id) : Boolean(dayLog[id]);
+
+  // 1. Hábitos agendados para hoje e concluídos hoje
+  const todayRoutines = (user.routines || [])
+    .filter(r => (Array.isArray(r.daysOfWeek) && r.daysOfWeek.length ? r.daysOfWeek : [0, 1, 2, 3, 4, 5, 6]).includes(todayDow))
+    .sort((a, b) => a.time.localeCompare(b.time));
+
+  const doneTodayCount = todayRoutines.filter(r => isHabitDoneToday(r.id)).length;
+
+  // 2. Tarefas pendentes na Caixa de Entrada
+  const pendingInbox = (user.inboxTasks || []).filter(t => !t.done).length;
+
+  // 3. Tempo total planejado hoje
+  let totalMinutes = 0;
+  todayRoutines.forEach(r => {
+    if (r.durationMinutes) {
+      totalMinutes += Number(r.durationMinutes);
+    } else if (r.endTime && /^\d{2}:\d{2}$/.test(r.endTime)) {
+      const [sh, sm] = r.time.split(':').map(Number);
+      const [eh, em] = r.endTime.split(':').map(Number);
+      const diff = (eh * 60 + em) - (sh * 60 + sm);
+      totalMinutes += diff > 0 ? diff : 60;
+    } else {
+      totalMinutes += 60;
     }
+  });
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = String(totalMinutes % 60).padStart(2, '0');
+
+  // 4. Próxima atividade pendente hoje
+  const nextPending = todayRoutines.find(r => !isHabitDoneToday(r.id));
+
+  const elDone = document.getElementById('overview-habits-done');
+  const elInbox = document.getElementById('overview-inbox-pending');
+  const elTime = document.getElementById('overview-planned-time');
+  const elNext = document.getElementById('overview-next-activity');
+
+  if (elDone) elDone.textContent = `${doneTodayCount} de ${todayRoutines.length}`;
+  if (elInbox) elInbox.textContent = String(pendingInbox);
+  if (elTime) elTime.textContent = `${hrs}h${mins}`;
+  if (elNext) {
+    if (nextPending) {
+      elNext.textContent = `${nextPending.title} — ${nextPending.time}`;
+      elNext.className = 'inline-block max-w-full truncate mt-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-xs font-bold text-amber-300';
+    } else {
+      elNext.textContent = todayRoutines.length ? 'Concluído por hoje' : 'Nenhuma atividade hoje';
+      elNext.className = 'inline-block max-w-full truncate mt-1 px-2 py-0.5 rounded-md bg-[#10B981]/10 border border-[#10B981]/25 text-xs font-bold text-[#34D399]';
+    }
+  }
+}
 
         function renderRoutineManager() {
       const user = getCurrentUser();
@@ -3388,40 +3488,50 @@ if (window.pdfjsLib) {
 
       const dayNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
-      box.innerHTML = filterBarHtml + filteredRoutines.map(r => {
+            box.innerHTML = filterBarHtml + filteredRoutines.map(r => {
         const days = Array.isArray(r.daysOfWeek) && r.daysOfWeek.length ? r.daysOfWeek : [0, 1, 2, 3, 4, 5, 6];
         const daysLabel = days.length === 7 ? 'Todos os dias' : days.map(d => dayNames[d]).join(', ');
         const isScheduledToday = days.includes(todayDow);
         const isDoneToday = doneSet.has(r.id);
         const categoryLabel = r.category && r.category !== 'Geral' ? r.category : '';
+        const weeklyProg = getWeeklyHabitProgress(user, r);
+
+        const dotsHtml = Array.from({ length: weeklyProg.total }).map((_, idx) =>
+          `<span class="w-2 h-2 rounded-full ${idx < weeklyProg.done ? 'bg-[#10B981]' : 'bg-[#2A2F3A]'}"></span>`
+        ).join('');
 
         return `
-          <div class="rounded-2xl border transition p-3.5 sm:px-5 sm:py-4 flex flex-wrap items-center justify-between gap-3 ${isDoneToday ? 'border-[#10B981]/35 bg-[#14171D]/80' : 'border-[#2A2F3A] bg-[#14171D] hover:border-[#3A4150]'}">
-            <div class="flex items-center gap-3.5 min-w-0 flex-1">
+          <div class="rounded-2xl border transition p-4 sm:px-5 flex flex-wrap items-center justify-between gap-3 ${isDoneToday ? 'border-[#10B981]/35 bg-[#14171D]/90' : 'border-[#2A2F3A] bg-[#14171D] hover:border-[#3A4150]'}">
+            <div class="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
               ${isScheduledToday ? `
-                <button type="button" onclick="toggleRoutineLog('${r.id}')" title="${isDoneToday ? 'Desmarcar conclusão de hoje' : 'Marcar como concluído hoje'}" class="w-5 h-5 rounded-md border flex items-center justify-center text-xs font-bold shrink-0 transition ${isDoneToday ? 'bg-[#10B981] border-[#10B981] text-[#0F1115]' : 'border-[#64748B] hover:border-[#10B981] text-transparent'}">✓</button>
+                <button type="button" onclick="toggleRoutineLog('${r.id}')" title="${isDoneToday ? 'Desmarcar conclusão de hoje' : 'Marcar como concluído hoje'}" class="mt-0.5 sm:mt-0 w-6 h-6 rounded-lg border flex items-center justify-center text-xs font-bold shrink-0 transition ${isDoneToday ? 'bg-[#10B981] border-[#10B981] text-[#0F1115]' : 'border-[#64748B] hover:border-[#10B981] text-transparent'}">✓</button>
               ` : `
-                <span class="w-5 h-5 rounded-md border border-[#2A2F3A] bg-[#1A1D24]/50 flex items-center justify-center text-[10px] text-[#64748B] shrink-0" title="Não agendado para hoje">•</span>
+                <span class="mt-0.5 sm:mt-0 w-6 h-6 rounded-lg border border-[#2A2F3A] bg-[#1A1D24]/50 flex items-center justify-center text-[10px] text-[#64748B] shrink-0" title="Não agendado para hoje">•</span>
               `}
 
-              <span class="px-2.5 py-1 rounded-lg bg-[#10B981]/10 border border-[#10B981]/25 text-xs font-mono font-bold text-[#34D399] shrink-0">
-                ${escapeHtml(r.time)}${r.endTime ? ` – ${escapeHtml(r.endTime)}` : ''}
-              </span>
-
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0 flex-1 space-y-1.5">
                 <div class="flex items-center gap-2 flex-wrap">
-                  <p class="text-sm font-bold truncate ${isDoneToday ? 'line-through text-[#94A3B8]' : 'text-[#F8FAFC]'}">${escapeHtml(r.title)}</p>
+                  <p class="text-sm font-bold truncate ${isDoneToday ? 'text-[#F8FAFC]' : 'text-[#F8FAFC]'}">${escapeHtml(r.title)}</p>
                   ${categoryLabel ? `<span class="px-2 py-0.5 rounded-md bg-[#1A1D24] border border-[#2A2F3A] text-[10px] font-medium text-[#94A3B8]">${escapeHtml(categoryLabel)}</span>` : ''}
                 </div>
-                <p class="text-[11px] text-[#64748B] mt-0.5">${escapeHtml(daysLabel)}</p>
+
+                <div class="flex flex-wrap items-center gap-2.5 text-xs">
+                  <span class="px-2 py-0.5 rounded-md bg-[#10B981]/10 border border-[#10B981]/25 font-mono font-bold text-[#34D399]">
+                    ${escapeHtml(r.time)}${r.endTime ? ` – ${escapeHtml(r.endTime)}` : ''}
+                  </span>
+                  <span class="text-[#94A3B8]">${escapeHtml(daysLabel)}</span>
+                  <div class="flex items-center gap-1 pl-1" title="Progresso semanal: ${weeklyProg.done} de ${weeklyProg.total} dias">
+                    ${dotsHtml}
+                    <span class="text-[11px] font-mono text-[#64748B] ml-1">${weeklyProg.done}/${weeklyProg.total}</span>
+                  </div>
+                </div>
               </div>
             </div>
 
             <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" onclick="toggleHabitSubtasksPanel('${r.id}')" class="min-h-[34px] text-xs px-2.5 py-1 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-[#94A3B8] hover:text-[#34D399] font-medium">
-            Passos${Array.isArray(r.subtasks) && r.subtasks.length ? ` (${r.subtasks.filter(s => s.done).length}/${r.subtasks.length})` : ''}
-            </button>
-
+              <button type="button" onclick="toggleHabitSubtasksPanel('${r.id}')" class="min-h-[34px] text-xs px-2.5 py-1 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-[#94A3B8] hover:text-[#34D399] font-medium">
+                Passos${Array.isArray(r.subtasks) && r.subtasks.length ? ` (${r.subtasks.filter(s => s.done).length}/${r.subtasks.length})` : ''}
+              </button>
               <button type="button" onclick="openFocusTimer('${r.id}')" class="min-h-[34px] px-3 py-1.5 rounded-xl bg-[#10B981]/12 border border-[#10B981]/30 hover:bg-[#10B981]/20 text-xs font-bold text-[#34D399] flex items-center gap-1.5 transition">
                 <span>▶</span><span>Foco</span>
               </button>
@@ -3429,30 +3539,30 @@ if (window.pdfjsLib) {
               <button type="button" onclick="removeRoutineItem('${r.id}')" class="min-h-[34px] px-2.5 py-1.5 rounded-xl hover:bg-red-500/10 text-xs font-semibold text-red-400/90 hover:text-red-400 transition">Remover</button>
             </div>
             ${expandedHabitSubtasks[r.id] ? `
-  <div class="w-full mt-3 pt-3 border-t border-[#2A2F3A] space-y-2.5">
-    <div class="space-y-1.5">
-      ${(r.subtasks || []).length ? (r.subtasks || []).map(sub => `
-        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0F1115] border border-[#2A2F3A] text-xs">
-          <label class="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
-            <input type="checkbox" ${sub.done ? 'checked' : ''} onchange="toggleHabitSubtaskDone('${r.id}', '${sub.id}')" class="accent-[#10B981] rounded cursor-pointer" />
-            <span class="truncate ${sub.done ? 'line-through text-[#64748B]' : 'text-[#F8FAFC]'}">${escapeHtml(sub.title)}</span>
-          </label>
-          <button type="button" onclick="removeHabitSubtask('${r.id}', '${sub.id}')" aria-label="Remover passo" class="text-[#64748B] hover:text-red-400 px-1 text-xs">✕</button>
-        </div>
-      `).join('') : '<p class="text-[11px] text-[#64748B]">Quebre esta atividade em micro-passos fáceis de começar.</p>'}
-    </div>
-    <form onsubmit="addHabitSubtask(event, '${r.id}')" class="flex items-center gap-2">
-      <input id="subtask-input-${r.id}" type="text" maxlength="100" placeholder="Ex: 1. Revisar anotações..." class="flex-1 px-3 py-1.5 rounded-lg bg-[#0F1115] border border-[#2A2F3A] text-xs text-[#F8FAFC] placeholder:text-[#64748B] outline-none focus:border-[#10B981]" />
-      <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#10B981]/15 border border-[#10B981]/40 hover:bg-[#10B981]/25 text-xs font-bold text-[#34D399]">+ Passo</button>
-    </form>
-  </div>
-` : ''}
-
+              <div class="w-full mt-3 pt-3 border-t border-[#2A2F3A] space-y-2.5">
+                <div class="space-y-1.5">
+                  ${(r.subtasks || []).length ? (r.subtasks || []).map(sub => `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#0F1115] border border-[#2A2F3A] text-xs">
+                      <label class="flex items-center gap-2 cursor-pointer min-w-0 flex-1">
+                        <input type="checkbox" ${sub.done ? 'checked' : ''} onchange="toggleHabitSubtaskDone('${r.id}', '${sub.id}')" class="accent-[#10B981] rounded cursor-pointer" />
+                        <span class="truncate ${sub.done ? 'line-through text-[#64748B]' : 'text-[#F8FAFC]'}">${escapeHtml(sub.title)}</span>
+                      </label>
+                      <button type="button" onclick="removeHabitSubtask('${r.id}', '${sub.id}')" aria-label="Remover passo" class="text-[#64748B] hover:text-red-400 px-1 text-xs">✕</button>
+                    </div>
+                  `).join('') : '<p class="text-[11px] text-[#64748B]">Quebre esta atividade em micro-passos fáceis de começar.</p>'}
+                </div>
+                <form onsubmit="addHabitSubtask(event, '${r.id}')" class="flex items-center gap-2">
+                  <input id="subtask-input-${r.id}" type="text" maxlength="100" placeholder="Ex: 1. Revisar anotações..." class="flex-1 px-3 py-1.5 rounded-lg bg-[#0F1115] border border-[#2A2F3A] text-xs text-[#F8FAFC] placeholder:text-[#64748B] outline-none focus:border-[#10B981]" />
+                  <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#10B981]/15 border border-[#10B981]/40 hover:bg-[#10B981]/25 text-xs font-bold text-[#34D399]">+ Passo</button>
+                </form>
+              </div>
+            ` : ''}
           </div>
         `;
       }).join('');
 
       renderRoutineTimeline();
+      renderRoutineOverviewBar();
       if (typeof renderInboxTasks === 'function') renderInboxTasks();
     }
 
@@ -7545,120 +7655,131 @@ if (window.pdfjsLib) {
 
 
     function addInboxTask(e) {
-      e.preventDefault();
-      const user = getCurrentUser();
-      if (!user) return;
-      const input = document.getElementById('inbox-task-input');
-      const title = (input?.value || '').trim().slice(0, 120);
-      if (!title) return;
+  e.preventDefault();
+  const user = getCurrentUser();
+  if (!user) return;
 
-      if (!Array.isArray(user.inboxTasks)) user.inboxTasks = [];
-      user.inboxTasks.unshift({
-        id: 'inb_' + Date.now(),
-        title,
-        done: false,
-        createdAt: new Date().toISOString()
-      });
+  const input = document.getElementById('inbox-task-input');
+  const prioritySelect = document.getElementById('inbox-task-priority');
+  const title = (input?.value || '').trim().slice(0, 120);
+  const priority = prioritySelect?.value || 'Média';
 
-      saveCurrentUser(user);
-      input.value = '';
-      renderInboxTasks();
-      showToast('Tarefa adicionada à Caixa de Entrada!', null, 'success');
+  if (!title) return;
+
+  if (!Array.isArray(user.inboxTasks)) user.inboxTasks = [];
+  user.inboxTasks.unshift({
+    id: 'inb_' + Date.now(),
+    title,
+    priority,
+    done: false,
+    createdAt: new Date().toISOString()
+  });
+
+  saveCurrentUser(user);
+  input.value = '';
+  if (prioritySelect) prioritySelect.value = 'Média';
+  renderInboxTasks();
+  showToast('Tarefa adicionada à Caixa de Entrada!', null, 'success');
+}
+
+function toggleInboxTask(id) {
+  const user = getCurrentUser();
+  if (!user || !Array.isArray(user.inboxTasks)) return;
+  const task = user.inboxTasks.find(t => t.id === id);
+  if (!task) return;
+
+  task.done = !task.done;
+  task.completedAt = task.done ? new Date().toISOString() : null;
+  saveCurrentUser(user);
+  renderInboxTasks();
+  if (task.done) {
+    showToast(`"${task.title}" concluída!`, null, 'success');
+  }
+}
+
+function removeInboxTask(id) {
+  const user = getCurrentUser();
+  if (!user || !Array.isArray(user.inboxTasks)) return;
+  user.inboxTasks = user.inboxTasks.filter(t => t.id !== id);
+  saveCurrentUser(user);
+  renderInboxTasks();
+  showToast('Tarefa removida da Caixa de Entrada.', null, 'info');
+}
+
+function renderInboxTasks() {
+  const user = getCurrentUser();
+  const box = document.getElementById('inbox-tasks-list');
+  const summaryEl = document.getElementById('inbox-summary-text');
+  if (!user || !box) return;
+
+  if (!Array.isArray(user.inboxTasks)) user.inboxTasks = [];
+  const todayISO = getLocalDateISO(new Date());
+
+  const isTaskOverdue = (t) => {
+    if (t.done || !t.createdAt) return false;
+    const createdISO = getLocalDateISO(new Date(t.createdAt));
+    return createdISO < todayISO;
+  };
+
+  const pendingTasks = user.inboxTasks.filter(t => !t.done);
+  const overdueCount = pendingTasks.filter(isTaskOverdue).length;
+
+  if (summaryEl) {
+    const pendingLabel = `${pendingTasks.length} ${pendingTasks.length === 1 ? 'tarefa pendente' : 'tarefas pendentes'}`;
+    if (overdueCount > 0) {
+      summaryEl.innerHTML = `${pendingLabel} <span class="text-[#64748B] mx-1">·</span> <span class="text-amber-400/90 font-medium">${overdueCount} ${overdueCount === 1 ? 'atrasada' : 'atrasadas'}</span>`;
+    } else {
+      summaryEl.textContent = pendingLabel;
     }
+  }
 
-    function toggleInboxTask(id) {
-      const user = getCurrentUser();
-      if (!user || !Array.isArray(user.inboxTasks)) return;
-      const task = user.inboxTasks.find(t => t.id === id);
-      if (!task) return;
+  if (!user.inboxTasks.length) {
+    box.innerHTML = `<p class="text-xs text-[#64748B] py-2 text-center">Nenhuma tarefa avulsa pendente. Use o campo acima para descarregar ideias rápidas.</p>`;
+    if (typeof renderRoutineOverviewBar === 'function') renderRoutineOverviewBar();
+    return;
+  }
 
-      task.done = !task.done;
-      task.completedAt = task.done ? new Date().toISOString() : null;
-      saveCurrentUser(user);
-      renderInboxTasks();
-      if (task.done) {
-        showToast(`"${task.title}" concluída!`, null, 'success');
-      }
+  // Ordena: pendentes primeiro, depois por prioridade (Alta -> Média -> Baixa)
+  const priorityRank = { Alta: 1, Média: 2, Baixa: 3 };
+  const sorted = [...user.inboxTasks].sort((a, b) => {
+    if (Number(a.done) !== Number(b.done)) return Number(a.done) - Number(b.done);
+    return (priorityRank[a.priority] || 2) - (priorityRank[b.priority] || 2);
+  });
+
+  const getPriorityBadge = (priority) => {
+    const p = priority || 'Média';
+    if (p === 'Alta') {
+      return `<span class="px-2 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[10px] font-bold text-rose-300 shrink-0">Alta</span>`;
     }
-
-    function promoteInboxToRoutine(id) {
-      const user = getCurrentUser();
-      if (!user || !Array.isArray(user.inboxTasks)) return;
-      const task = user.inboxTasks.find(t => t.id === id);
-      if (!task) return;
-
-    toggleHabitFormDrawer(true, true);
-      const titleInput = document.getElementById('routine-title-input');
-      if (titleInput) {
-        titleInput.value = task.title;
-        titleInput.focus();
-      }
-      user.inboxTasks = user.inboxTasks.filter(t => t.id !== id);
-      saveCurrentUser(user);
-      renderInboxTasks();
-      showToast('Título enviado para o formulário de rotina. Escolha o horário!', null, 'info');
+    if (p === 'Baixa') {
+      return `<span class="px-2 py-0.5 rounded-md bg-slate-500/15 border border-slate-500/30 text-[10px] font-semibold text-slate-300 shrink-0">Baixa</span>`;
     }
+    return `<span class="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300 shrink-0">Média</span>`;
+  };
 
-    function removeInboxTask(id) {
-      const user = getCurrentUser();
-      if (!user || !Array.isArray(user.inboxTasks)) return;
-      user.inboxTasks = user.inboxTasks.filter(t => t.id !== id);
-      saveCurrentUser(user);
-      renderInboxTasks();
-      showToast('Tarefa removida da Caixa de Entrada.', null, 'info');
-    }
-
-       function renderInboxTasks() {
-      const user = getCurrentUser();
-      const box = document.getElementById('inbox-tasks-list');
-      const summaryEl = document.getElementById('inbox-summary-text');
-      if (!user || !box) return;
-
-      if (!Array.isArray(user.inboxTasks)) user.inboxTasks = [];
-      const todayISO = getLocalDateISO(new Date());
-
-      const isTaskOverdue = (t) => {
-        if (t.done || !t.createdAt) return false;
-        const createdISO = getLocalDateISO(new Date(t.createdAt));
-        return createdISO < todayISO;
-      };
-
-      const pendingTasks = user.inboxTasks.filter(t => !t.done);
-      const overdueCount = pendingTasks.filter(isTaskOverdue).length;
-
-      if (summaryEl) {
-        const pendingLabel = `${pendingTasks.length} ${pendingTasks.length === 1 ? 'tarefa pendente' : 'tarefas pendentes'}`;
-        if (overdueCount > 0) {
-          summaryEl.innerHTML = `${pendingLabel} <span class="text-[#64748B] mx-1">·</span> <span class="text-amber-400/90 font-medium">${overdueCount} ${overdueCount === 1 ? 'atrasada' : 'atrasadas'}</span>`;
-        } else {
-          summaryEl.textContent = pendingLabel;
-        }
-      }
-
-      if (!user.inboxTasks.length) {
-        box.innerHTML = `<p class="text-xs text-[#64748B] py-2 text-center">Nenhuma tarefa avulsa pendente. Use o campo acima para descarregar ideias rápidas.</p>`;
-        return;
-      }
-
-      const sorted = [...user.inboxTasks].sort((a, b) => Number(a.done) - Number(b.done));
-
-      box.innerHTML = sorted.map(t => {
-        const overdue = isTaskOverdue(t);
-        return `
-        <div class="flex items-center justify-between gap-2 p-2.5 px-3 rounded-xl border transition ${t.done ? 'border-[#2A2F3A]/50 bg-[#0F1115]/40 opacity-60' : 'border-[#2A2F3A] bg-[#1A1D24]'}">
-          <button type="button" onclick="toggleInboxTask('${t.id}')" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
-            <span class="w-4 h-4 rounded-md border flex items-center justify-center text-[10px] font-bold shrink-0 ${t.done ? 'bg-[#10B981] border-[#10B981] text-[#0F1115]' : 'border-[#64748B] text-transparent'}">✓</span>
-            <span class="text-xs truncate ${t.done ? 'line-through text-[#64748B]' : 'text-[#F8FAFC] font-medium'}">${escapeHtml(t.title)}</span>
-            ${overdue ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-[10px] font-medium text-amber-300/90 shrink-0">Atrasada</span>` : ''}
-          </button>
-          <div class="flex items-center gap-1.5 shrink-0">
-            ${!t.done ? `<button type="button" onclick="promoteInboxToRoutine('${t.id}')" title="Agendar horário para esta tarefa" class="px-2 py-1 rounded-lg border border-[#2A2F3A] hover:border-[#10B981] text-[10px] font-semibold text-[#34D399]">Agendar</button>` : ''}
-            <button type="button" onclick="removeInboxTask('${t.id}')" aria-label="Remover tarefa" class="px-1.5 py-1 rounded-lg text-xs text-[#64748B] hover:text-red-400 font-bold">✕</button>
-          </div>
+  box.innerHTML = sorted.map(t => {
+    const overdue = isTaskOverdue(t);
+    return `
+      <div class="flex items-center justify-between gap-2 p-2.5 px-3 rounded-xl border transition ${t.done ? 'border-[#2A2F3A]/50 bg-[#0F1115]/40 opacity-60' : 'border-[#2A2F3A] bg-[#1A1D24]'}">
+        <button type="button" onclick="toggleInboxTask('${t.id}')" class="flex items-center gap-2.5 min-w-0 flex-1 text-left">
+          <span class="w-4 h-4 rounded-md border flex items-center justify-center text-[10px] font-bold shrink-0 ${t.done ? 'bg-[#10B981] border-[#10B981] text-[#0F1115]' : 'border-[#64748B] text-transparent'}">✓</span>
+          ${getPriorityBadge(t.priority)}
+          <span class="text-xs truncate ${t.done ? 'line-through text-[#64748B]' : 'text-[#F8FAFC] font-medium'}">${escapeHtml(t.title)}</span>
+          ${overdue ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-[10px] font-medium text-amber-300/90 shrink-0">Atrasada</span>` : ''}
+        </button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${!t.done ? `<button type="button" onclick="promoteInboxToRoutine('${t.id}')" title="Agendar horário para esta tarefa" class="px-2 py-1 rounded-lg border border-[#2A2F3A] hover:border-[#10B981] text-[10px] font-semibold text-[#34D399]">Agendar</button>` : ''}
+          <button type="button" onclick="removeInboxTask('${t.id}')" aria-label="Remover tarefa" class="px-1.5 py-1 rounded-lg text-xs text-[#64748B] hover:text-red-400 font-bold">✕</button>
         </div>
-      `;
-      }).join('');
-    }
+      </div>
+    `;
+  }).join('');
+
+  // Atualiza automaticamente o contador "Tarefas pendentes" na Visão Geral do Dia
+  if (typeof renderRoutineOverviewBar === 'function') {
+    renderRoutineOverviewBar();
+  }
+}
 
         // =====================================================================
     // MICRO-INTERAÇÕES: FECHAR MODAIS NO BACKDROP + ACORDE SUAVE WEB AUDIO
@@ -7995,44 +8116,76 @@ if (window.pdfjsLib) {
         return `${m}min livres`;
       };
 
-      let html = '';
+           let html = '<div class="space-y-0">';
       todayItems.forEach((item, idx) => {
         const startM = toMins(item.time);
         const endM = item.endTime ? toMins(item.endTime) : startM + 45;
         const done = !!(user.logs[todayISO] && user.logs[todayISO][item.id]);
         const isCurrent = nowMins >= startM && nowMins <= endM;
+        const isLast = idx === todayItems.length - 1;
 
+        let gapHtml = '';
         if (idx > 0) {
           const prev = todayItems[idx - 1];
           const prevEnd = prev.endTime ? toMins(prev.endTime) : toMins(prev.time) + 45;
           const gap = startM - prevEnd;
           if (gap >= 20) {
-            html += `
-              <div class="flex items-center gap-3 py-1.5 px-3 rounded-xl border border-dashed border-[#2A2F3A] bg-[#0F1115]/60 text-[11px] text-[#64748B]">
-                <span class="w-2 h-2 rounded-full bg-[#2A2F3A]"></span>
-                <span>⏳ ${formatGap(gap)} (${prev.endTime || prev.time} → ${item.time})</span>
+            gapHtml = `
+              <div class="flex gap-4">
+                <div class="w-14 shrink-0"></div>
+                <div class="relative flex flex-col items-center">
+                  <span class="w-px flex-1 bg-[#2A2F3A]"></span>
+                </div>
+                <div class="flex-1 pb-3">
+                  <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-dashed border-[#2A2F3A] bg-[#0F1115]/60 text-[11px] text-[#64748B]">
+                    ⏳ ${formatGap(gap)} (${prev.endTime || prev.time} → ${item.time})
+                  </span>
+                </div>
               </div>
             `;
           }
         }
 
-        html += `
-          <div class="flex items-center justify-between gap-3 p-3 rounded-xl border transition ${isCurrent ? 'border-[#10B981] bg-[#10B981]/10' : 'border-[#2A2F3A] bg-[#1A1D24]'}">
-            <div class="flex items-center gap-3 min-w-0">
-              <span class="w-2.5 h-2.5 rounded-full shrink-0 ${done ? 'bg-[#10B981]' : isCurrent ? 'bg-[#34D399] animate-pulse' : 'bg-[#64748B]'}"></span>
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-mono font-bold text-[#34D399]">${escapeHtml(item.endTime ? `${item.time} - ${item.endTime}` : item.time)}</span>
-                  ${isCurrent ? '<span class="px-2 py-0.5 rounded-full bg-[#10B981] text-[#0F1115] text-[10px] font-extrabold">AGORA</span>' : ''}
+        html += gapHtml + `
+          <div class="flex gap-4">
+            <!-- Horário à esquerda -->
+            <div class="w-14 pt-1 text-right shrink-0">
+              <span class="text-xs font-mono font-bold ${done || isCurrent ? 'text-[#34D399]' : 'text-[#94A3B8]'}">${escapeHtml(item.time)}</span>
+            </div>
+
+            <!-- Eixo vertical + marcador -->
+            <div class="relative flex flex-col items-center">
+              <span class="w-3 h-3 rounded-full mt-1.5 z-10 ${
+                done
+                  ? 'bg-[#10B981] ring-4 ring-[#10B981]/20'
+                  : isCurrent
+                    ? 'bg-[#34D399] animate-pulse ring-4 ring-[#10B981]/20'
+                    : 'bg-[#14171D] border-2 border-[#64748B]'
+              }"></span>
+              ${!isLast ? `<span class="w-px flex-1 bg-[#2A2F3A] my-1"></span>` : ''}
+            </div>
+
+            <!-- Cartão da atividade -->
+            <div class="flex-1 ${!isLast ? 'pb-5' : ''}">
+              <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl border transition ${isCurrent ? 'border-[#10B981] bg-[#10B981]/10' : 'border-[#2A2F3A] bg-[#1A1D24]'}">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <p class="text-xs sm:text-sm font-bold text-[#F8FAFC] truncate">${escapeHtml(item.title)}</p>
+                    ${isCurrent ? '<span class="px-2 py-0.5 rounded-full bg-[#10B981] text-[#0F1115] text-[10px] font-extrabold">AGORA</span>' : ''}
+                  </div>
+                  <p class="text-[11px] mt-1 font-medium ${done ? 'text-[#34D399]' : 'text-[#94A3B8]'}">
+                    ${done ? '● Concluído' : '○ Pendente'}${item.endTime ? ` • Até ${escapeHtml(item.endTime)}` : ''}
+                  </p>
                 </div>
-                <p class="text-xs sm:text-sm font-semibold truncate ${done ? 'line-through text-[#64748B]' : 'text-[#F8FAFC]'}">${escapeHtml(item.title)}</p>
+                <button type="button" onclick="openFocusTimer('${item.id}')" class="shrink-0 px-3 py-1.5 rounded-lg bg-[#14171D] border border-[#2A2F3A] hover:border-[#10B981] text-xs font-semibold text-[#34D399] transition">
+                  ▶ Foco
+                </button>
               </div>
             </div>
-          
-            <button type="button" onclick="openFocusTimer('${item.id}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#14171D] border border-[#2A2F3A] hover:border-[#10B981] text-[11px] font-semibold text-[#34D399]">▶ Foco</button>
           </div>
         `;
       });
+      html += '</div>';
 
       box.innerHTML = html;
     }
