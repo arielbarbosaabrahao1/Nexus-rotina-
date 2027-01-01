@@ -927,3 +927,11 @@
     display: none !important;
   }
 }
+
+#view-relatorios:not(.hidden) {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  width: 100% !important;
+  min-height: 400px !important;
+}

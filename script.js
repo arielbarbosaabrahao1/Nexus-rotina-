@@ -2436,6 +2436,15 @@ if (window.pdfjsLib) {
         if (el) el.classList.toggle('hidden', v !== viewName);
       });
 
+        const targetView = document.getElementById(`view-${viewName}`);
+      if (targetView) {
+        let p = targetView.parentElement;
+        while (p && p.id !== 'app-screen') {
+          p.classList.remove('hidden');
+          p = p.parentElement;
+        }
+      }
+      
       const activeBtn = originEvent?.currentTarget;
       document.querySelectorAll('.nav-main-btn').forEach(btn => {
         if (btn.dataset.view === viewName) {
