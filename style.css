@@ -889,7 +889,7 @@
   min-height: 0 !important;
   overflow-y: auto !important;
 }
-.hidden,
+
 [hidden],
 .ux-modal-backdrop.hidden,
 [role="dialog"].hidden,
@@ -899,7 +899,11 @@
   pointer-events: none !important;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
+  aside#main-sidebar {
+    display: flex !important;
+  }
+
   aside#main-sidebar:not(.is-collapsed) {
     width: 240px !important;
     min-width: 240px !important;
