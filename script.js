@@ -2430,10 +2430,15 @@ if (window.pdfjsLib) {
       if (btn) btn.setAttribute('aria-expanded', String(willOpen));
     }
 
-    function switchMainView(viewName, originEvent = null) {
+        function switchMainView(viewName, originEvent = null) {
+      const mainArea = document.getElementById('app-main-area');
       ['chat', 'projetos', 'rotina', 'faturas', 'painel', 'relatorios'].forEach(v => {
         const el = document.getElementById(`view-${v}`);
-        if (el) el.classList.toggle('hidden', v !== viewName);
+        if (!el) return;
+        if (mainArea && el.parentElement !== mainArea) {
+          mainArea.appendChild(el);
+        }
+        el.classList.toggle('hidden', v !== viewName);
       });
 
         const targetView = document.getElementById(`view-${viewName}`);
@@ -2444,7 +2449,7 @@ if (window.pdfjsLib) {
           p = p.parentElement;
         }
       }
-      
+
       const activeBtn = originEvent?.currentTarget;
       document.querySelectorAll('.nav-main-btn').forEach(btn => {
         if (btn.dataset.view === viewName) {
