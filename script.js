@@ -2351,6 +2351,11 @@ if (window.pdfjsLib) {
         return;
       }
       financeData = loadFinanceData();
+            
+      document.querySelectorAll('[role="dialog"], #nexus-voice-overlay, #gemini-settings-popover').forEach(el => {
+        el.classList.add('hidden');
+        el.classList.remove('is-entering');
+      });
       
       document.getElementById('landing-screen').classList.add('hidden');
       document.getElementById('auth-screen').classList.add('hidden');

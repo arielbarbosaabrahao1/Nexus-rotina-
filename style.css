@@ -889,6 +889,10 @@
   min-height: 0 !important;
   overflow-y: auto !important;
 }
-.ux-modal-backdrop.hidden {
+.hidden,
+[hidden],
+.ux-modal-backdrop.hidden,
+[role="dialog"].hidden {
   display: none !important;
+  pointer-events: none !important;
 }
