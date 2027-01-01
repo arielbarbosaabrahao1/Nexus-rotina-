@@ -2961,74 +2961,634 @@ if (window.pdfjsLib) {
       closeAnimatedModal('project-modal');
     }
 
+        // =========================================================================
+    // CENTRO DE PROJETOS E ESPAÇOS DE TRABALHO (HUB + WORKSPACE DEDICADO)
+    // =========================================================================
+    let projectsUiState = {
+      filter: 'all',          // 'all' | 'favorites'
+      search: '',
+      sortBy: 'recent',       // 'recent' | 'name' | 'conversations'
+      layout: 'grid',         // 'grid' | 'list'
+      openedWorkspaceId: null // ID do projeto aberto na visão dedicada (null = Hub)
+    };
+    let openProjectCardMenuId = null;
+
+    document.addEventListener('click', (e) => {
+      if (openProjectCardMenuId && !e.target.closest('.project-card-menu-wrap')) {
+        openProjectCardMenuId = null;
+        renderProjectsView();
+      }
+    });
+
+    function formatRelativeProjectDate(isoStr) {
+      if (!isoStr) return 'Criado recentemente';
+      const date = new Date(isoStr);
+      if (isNaN(date.getTime())) return 'Criado recentemente';
+      const now = new Date();
+      const diffMs = now - date;
+      const diffMins = Math.floor(diffMs / 60000);
+      const diffHours = Math.floor(diffMs / 3600000);
+      const diffDays = Math.floor(diffMs / 86400000);
+
+      if (diffMins < 2) return 'Atualizado agora';
+      if (diffMins < 60) return `Há ${diffMins} min`;
+      if (diffHours < 24 && date.getDate() === now.getDate()) return 'Atualizado hoje';
+      if (diffDays === 1) return 'Atualizado ontem';
+      return `Atualizado em ${date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}`;
+    }
+
     function saveNewProject(e) {
       e.preventDefault();
       const user = getCurrentUser();
       if (!user) return;
       const name = document.getElementById('proj-name-input').value.trim().slice(0, 80);
-      const instructions = document.getElementById('proj-instructions-input').value.trim().slice(0, 1000);
+      const instructions = document.getElementById('proj-instructions-input').value.trim().slice(0, 1500);
       if (!name) return;
 
-      const proj = { id: 'proj_' + Date.now(), name, instructions, createdAt: new Date().toISOString() };
+      const nowIso = new Date().toISOString();
+      const proj = {
+        id: 'proj_' + Date.now(),
+        name,
+        instructions,
+        favorite: false,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
       user.projects.unshift(proj);
       saveCurrentUser(user);
       closeProjectModal();
+
+      // Abre diretamente o Espaço de Trabalho dedicado do notebook recém-criado
+      projectsUiState.openedWorkspaceId = proj.id;
+      activeProjectId = proj.id;
+      const banner = document.getElementById('active-project-banner');
+      if (banner) {
+        banner.classList.remove('hidden');
+        document.getElementById('active-project-name').textContent = proj.name;
+        document.getElementById('active-project-desc').textContent = proj.instructions;
+      }
+
+      switchMainView('projetos');
       renderProjectsView();
-      attachProjectToChat(proj.id);
       renderConversationList();
-      showToast(`Projeto "${name}" criado!`, null, 'success');
+      showToast(`Espaço de trabalho "${name}" criado e aberto!`, null, 'success');
     }
 
-       function attachProjectToChat(projectId) {
-  const user = getCurrentUser();
-  if (!user) return;
-  const proj = user.projects.find(p => p.id === projectId);
-  if (!proj) return;
-  activeProjectId = projectId;
-  document.getElementById('active-project-banner').classList.remove('hidden');
-  document.getElementById('active-project-name').textContent = proj.name;
-  document.getElementById('active-project-desc').textContent = proj.instructions;
-  closeAllComposerMenus();
-  switchMainView('chat');
-  renderConversationList();
-  showToast(`Projeto "${proj.name}" vinculado ao chat.`, null, 'info');
-}
+    function openProjectWorkspace(projectId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const proj = (user.projects || []).find(p => p.id === projectId);
+      if (!proj) return;
 
-      function clearActiveProject() {
-  activeProjectId = null;
-  document.getElementById('active-project-banner').classList.add('hidden');
-  renderConversationList();
-}
+      proj.lastOpenedAt = new Date().toISOString();
+      saveCurrentUser(user);
+
+      projectsUiState.openedWorkspaceId = projectId;
+      openProjectCardMenuId = null;
+      switchMainView('projetos');
+      renderProjectsView();
+    }
+
+    function closeProjectWorkspace() {
+      projectsUiState.openedWorkspaceId = null;
+      renderProjectsView();
+    }
+
+    function startChatInsideProject(projectId) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const proj = (user.projects || []).find(p => p.id === projectId);
+      if (!proj) return;
+
+      activeProjectId = projectId;
+      activeConversationId = null;
+      pendingAttachment = null;
+      renderAttachmentPreview();
+
+      const banner = document.getElementById('active-project-banner');
+      if (banner) {
+        banner.classList.remove('hidden');
+        document.getElementById('active-project-name').textContent = proj.name;
+        document.getElementById('active-project-desc').textContent = proj.instructions;
+      }
+
+      closeAllComposerMenus();
+      switchMainView('chat');
+      renderConversationList();
+      renderActiveConversation();
+      setTimeout(() => document.getElementById('chat-input')?.focus(), 60);
+      showToast(`Nova conversa iniciada no contexto de "${proj.name}".`, null, 'info');
+    }
+
+    function attachProjectToChat(projectId) {
+      openProjectWorkspace(projectId);
+    }
+
+    function clearActiveProject() {
+      activeProjectId = null;
+      document.getElementById('active-project-banner')?.classList.add('hidden');
+      renderConversationList();
+    }
+
+    function toggleProjectFavorite(e, projectId) {
+      e?.stopPropagation();
+      const user = getCurrentUser();
+      if (!user) return;
+      const proj = (user.projects || []).find(p => p.id === projectId);
+      if (!proj) return;
+
+      proj.favorite = !proj.favorite;
+      saveCurrentUser(user);
+      renderProjectsView();
+    }
+
+    function toggleProjectCardOptions(e, projectId) {
+      e.stopPropagation();
+      openProjectCardMenuId = openProjectCardMenuId === projectId ? null : projectId;
+      renderProjectsView();
+    }
+
+    function duplicateProjectById(e, projectId) {
+      e?.stopPropagation();
+      openProjectCardMenuId = null;
+      const user = getCurrentUser();
+      if (!user) return;
+      const orig = (user.projects || []).find(p => p.id === projectId);
+      if (!orig) return;
+
+      const nowIso = new Date().toISOString();
+      const copy = {
+        ...orig,
+        id: 'proj_' + Date.now(),
+        name: `${orig.name} (Cópia)`.slice(0, 80),
+        favorite: false,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      user.projects.unshift(copy);
+      saveCurrentUser(user);
+      renderProjectsView();
+      renderConversationList();
+      showToast(`Projeto duplicado como "${copy.name}".`, null, 'success');
+    }
+
+    function saveProjectWorkspaceInline(e, projectId) {
+      e.preventDefault();
+      const user = getCurrentUser();
+      if (!user) return;
+      const proj = (user.projects || []).find(p => p.id === projectId);
+      if (!proj) return;
+
+      const newName = (document.getElementById('ws-edit-name')?.value || '').trim().slice(0, 80);
+      const newInstr = (document.getElementById('ws-edit-instructions')?.value || '').trim().slice(0, 1500);
+      if (!newName) {
+        showToast('O nome do projeto não pode ficar vazio.', null, 'warning');
+        return;
+      }
+
+      proj.name = newName;
+      proj.instructions = newInstr;
+      proj.updatedAt = new Date().toISOString();
+      saveCurrentUser(user);
+
+      if (activeProjectId === projectId) {
+        const bName = document.getElementById('active-project-name');
+        const bDesc = document.getElementById('active-project-desc');
+        if (bName) bName.textContent = proj.name;
+        if (bDesc) bDesc.textContent = proj.instructions;
+      }
+
+      renderProjectsView();
+      renderConversationList();
+      showToast('Diretrizes do espaço de trabalho atualizadas!', null, 'success');
+    }
+
+    function deleteProject(id) {
+      const user = getCurrentUser();
+      if (!user) return;
+      const proj = (user.projects || []).find(p => p.id === id);
+      if (!proj) return;
+      if (!confirm(`Deseja excluir o projeto "${proj.name}"? As conversas vinculadas serão mantidas no histórico geral.`)) return;
+
+      user.projects = (user.projects || []).filter(p => p.id !== id);
+      if (activeProjectId === id) clearActiveProject();
+      if (projectsUiState.openedWorkspaceId === id) projectsUiState.openedWorkspaceId = null;
+      saveCurrentUser(user);
+      renderProjectsView();
+      renderConversationList();
+      showToast('Projeto removido.', null, 'info');
+    }
 
     function renderProjectsView() {
       const user = getCurrentUser();
-      const grid = document.getElementById('projects-grid');
-      if (!user || !grid) return;
+      const root = document.getElementById('projects-workspace-root');
+      if (!user || !root) return;
 
-      if (!user.projects.length) {
-        grid.innerHTML = `
-          <div class="col-span-full ux-common-region p-8 text-center space-y-2 border-dashed">
-            <p class="text-sm font-semibold">Nenhum projeto criado ainda</p>
-            <p class="text-xs" style="color: var(--text-secondary);">Crie pastas com diretrizes específicas para o Nexus contextualizar respostas no Google Gemini.</p>
+      const projects = Array.isArray(user.projects) ? user.projects : [];
+      const conversations = Array.isArray(user.conversations) ? user.conversations : [];
+
+      // =====================================================================
+      // MODO 2: ESPAÇO DE TRABALHO DEDICADO DE UM PROJETO ABERTO
+      // =====================================================================
+      if (projectsUiState.openedWorkspaceId) {
+        const proj = projects.find(p => p.id === projectsUiState.openedWorkspaceId);
+        if (!proj) {
+          projectsUiState.openedWorkspaceId = null;
+          renderProjectsView();
+          return;
+        }
+
+        const linkedConvs = conversations.filter(c => c.projectId === proj.id);
+
+        root.innerHTML = `
+          <div class="space-y-6 text-xs text-[#F8FAFC]">
+            <!-- Barra superior de retorno + ações -->
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <button type="button" onclick="closeProjectWorkspace()" class="inline-flex items-center gap-2 min-h-[36px] px-3.5 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+                <svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+                <span>Voltar para Projetos</span>
+              </button>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="toggleProjectFavorite(event, '${proj.id}')" class="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] text-xs font-semibold ${proj.favorite ? 'text-amber-300' : 'text-[#94A3B8]'} transition">
+                  ${proj.favorite ? '★ Favorito' : '☆ Favoritar'}
+                </button>
+                <button type="button" onclick="startChatInsideProject('${proj.id}')" class="primary-action-btn min-h-[36px] px-4 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] text-xs font-bold inline-flex items-center gap-2 transition shadow-sm">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/></svg>
+                  <span>Nova conversa neste projeto</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Cabeçalho do Ambiente -->
+            <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 sm:p-6 flex flex-wrap items-start justify-between gap-4">
+              <div class="flex items-start gap-4 min-w-0 flex-1">
+                <div class="w-12 h-12 rounded-2xl bg-[#10B981]/12 border border-[#10B981]/30 flex items-center justify-center shrink-0">
+                  <svg class="w-6 h-6 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                </div>
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="font-editorial text-2xl font-bold text-[#F8FAFC] truncate">${escapeHtml(proj.name)}</h2>
+                    <span class="px-2 py-0.5 rounded-md bg-[#10B981]/15 border border-[#10B981]/30 text-[10px] font-semibold text-[#34D399]">
+                      Espaço de Trabalho Ativo
+                    </span>
+                  </div>
+                  <p class="text-[#94A3B8] leading-relaxed">
+                    ${escapeHtml(proj.instructions || 'Nenhuma diretriz personalizada definida ainda.')}
+                  </p>
+                  <div class="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-[#64748B]">
+                    <span>${linkedConvs.length} conversa(s) vinculada(s)</span>
+                    <span>•</span>
+                    <span>${formatRelativeProjectDate(proj.updatedAt || proj.createdAt)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Grid 2 Colunas: Diretrizes do Gemini (Esquerda) + Conversas do Projeto (Direita) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <!-- Coluna Esquerda: Editor de Diretrizes e Configurações do Ambiente -->
+              <div class="lg:col-span-5 space-y-3">
+                <h3 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Diretrizes e Contexto do Gemini</h3>
+                <form onsubmit="saveProjectWorkspaceInline(event, '${proj.id}')" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-5 space-y-4">
+                  <div class="space-y-1.5">
+                    <label for="ws-edit-name" class="font-semibold text-[#F8FAFC] block">Nome do espaço de trabalho</label>
+                    <input id="ws-edit-name" type="text" required maxlength="80" value="${escapeHtml(proj.name)}" class="w-full px-3.5 py-2.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs text-[#F8FAFC] outline-none focus:border-[#10B981]" />
+                  </div>
+
+                  <div class="space-y-1.5">
+                    <label for="ws-edit-instructions" class="font-semibold text-[#F8FAFC] block">Instruções enviadas ao Gemini</label>
+                    <textarea id="ws-edit-instructions" rows="6" maxlength="1500" placeholder="Ex: Aja como meu mentor de desenvolvimento web e ADS. Seja objetivo, dê exemplos práticos e revise meu código..." class="w-full p-3.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs text-[#F8FAFC] leading-relaxed outline-none focus:border-[#10B981]">${escapeHtml(proj.instructions || '')}</textarea>
+                    <p class="text-[11px] text-[#64748B]">Essas diretrizes são injetadas automaticamente nas conversas vinculadas a este projeto.</p>
+                  </div>
+
+                  <div class="pt-1 flex items-center justify-between gap-2">
+                    <button type="button" onclick="deleteProject('${proj.id}')" class="min-h-[36px] px-3 py-1.5 rounded-xl hover:bg-red-500/10 text-xs font-semibold text-red-400 transition">
+                      Excluir projeto
+                    </button>
+                    <button type="submit" class="primary-action-btn min-h-[36px] px-4 py-1.5 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] text-xs font-bold transition">
+                      Salvar diretrizes
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              <!-- Coluna Direita: Conversas Vinculadas a este Projeto -->
+              <div class="lg:col-span-7 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Conversas deste Projeto (${linkedConvs.length})</h3>
+                  <button type="button" onclick="startChatInsideProject('${proj.id}')" class="text-[11px] font-semibold text-[#34D399] hover:underline">
+                    + Iniciar conversa
+                  </button>
+                </div>
+
+                ${linkedConvs.length ? `
+                  <div class="space-y-2.5">
+                    ${linkedConvs.map(c => {
+                      const msgCount = (c.messages || []).length;
+                      const lastMsg = msgCount > 0 ? c.messages[msgCount - 1].content : 'Sem mensagens ainda';
+                      return `
+                        <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981]/60 p-4 flex items-center justify-between gap-3 transition">
+                          <button type="button" onclick="activeProjectId='${proj.id}'; openConversation('${c.id}');" class="min-w-0 flex-1 text-left space-y-1">
+                            <div class="flex items-center gap-2">
+                              <svg class="w-4 h-4 text-[#10B981] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                              <p class="text-sm font-bold text-[#F8FAFC] truncate">${escapeHtml(c.title || 'Conversa sem título')}</p>
+                            </div>
+                            <p class="text-[11px] text-[#94A3B8] truncate pl-6">${escapeHtml(String(lastMsg).slice(0, 110))}</p>
+                          </button>
+                          <div class="flex items-center gap-2 shrink-0">
+                            <span class="px-2 py-0.5 rounded-md bg-[#1A1D24] border border-[#2A2F3A] text-[10px] font-mono text-[#94A3B8]">
+                              ${msgCount} msg
+                            </span>
+                            <button type="button" onclick="activeProjectId='${proj.id}'; openConversation('${c.id}');" class="px-3 py-1.5 rounded-xl bg-[#10B981]/12 border border-[#10B981]/30 hover:bg-[#10B981] text-[11px] font-bold text-[#34D399] hover:text-[#0F1115] transition">
+                              Continuar →
+                            </button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : `
+                  <div class="rounded-2xl border border-dashed border-[#2A2F3A] bg-[#14171D]/60 p-8 text-center space-y-3">
+                    <div class="w-10 h-10 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 flex items-center justify-center mx-auto">
+                      <svg class="w-5 h-5 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    </div>
+                    <div class="space-y-1">
+                      <p class="text-sm font-bold text-[#F8FAFC]">Nenhuma conversa vinculada ainda</p>
+                      <p class="text-xs text-[#94A3B8] max-w-md mx-auto">Inicie um chat dentro deste espaço para que o Gemini responda seguindo exatamente as diretrizes de "${escapeHtml(proj.name)}".</p>
+                    </div>
+                    <button type="button" onclick="startChatInsideProject('${proj.id}')" class="primary-action-btn min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] text-xs font-bold transition">
+                      Iniciar primeira conversa →
+                    </button>
+                  </div>
+                `}
+              </div>
+            </div>
           </div>
         `;
         return;
       }
 
-      grid.innerHTML = user.projects.map((p, i) => `
-        <div class="ux-common-region ux-volume-card ux-stagger-item p-5 flex flex-col justify-between gap-3" style="--stagger-idx: ${i};">
-          <div>
-            <div class="flex items-start justify-between gap-2">
-              <h3 class="text-sm font-bold">${escapeHtml(p.name)}</h3>
-              <button type="button" onclick="deleteProject('${p.id}')" aria-label="Excluir projeto ${escapeHtml(p.name)}" class="min-w-[32px] min-h-[32px] text-xs opacity-60 hover:text-red-600">Excluir</button>
+      // =====================================================================
+      // MODO 1: CENTRO DE PROJETOS E CONHECIMENTO (HUB PRINCIPAL)
+      // =====================================================================
+      const q = normalizeText(projectsUiState.search).trim();
+      let filtered = projects.filter(p => {
+        if (projectsUiState.filter === 'favorites' && !p.favorite) return false;
+        if (!q) return true;
+        return normalizeText(p.name).includes(q) || normalizeText(p.instructions).includes(q);
+      });
+
+      filtered.sort((a, b) => {
+        if (projectsUiState.sortBy === 'name') {
+          return (a.name || '').localeCompare(b.name || '', 'pt-BR');
+        }
+        if (projectsUiState.sortBy === 'conversations') {
+          const countA = conversations.filter(c => c.projectId === a.id).length;
+          const countB = conversations.filter(c => c.projectId === b.id).length;
+          return countB - countA;
+        }
+        const dateA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+        const dateB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+        return dateB - dateA;
+      });
+
+      // Monta feed de Atividades Recentes reais (projetos e conversas vinculadas)
+      const recentEvents = [];
+      projects.forEach(p => {
+        recentEvents.push({
+          type: 'project',
+          id: p.id,
+          title: p.name,
+          subtitle: p.instructions ? 'Diretrizes personalizadas configuradas' : 'Notebook criado',
+          dateIso: p.lastOpenedAt || p.updatedAt || p.createdAt
+        });
+      });
+      conversations.filter(c => c.projectId).forEach(c => {
+        const parentProj = projects.find(p => p.id === c.projectId);
+        if (parentProj) {
+          recentEvents.push({
+            type: 'conversation',
+            id: c.id,
+            projectId: parentProj.id,
+            title: c.title || 'Conversa no projeto',
+            subtitle: `Em ${parentProj.name}`,
+            dateIso: c.createdAt
+          });
+        }
+      });
+      recentEvents.sort((a, b) => new Date(b.dateIso || 0).getTime() - new Date(a.dateIso || 0).getTime());
+
+      root.innerHTML = `
+        <div class="space-y-6 text-xs text-[#F8FAFC]">
+          <!-- 1. Cabeçalho Completo -->
+          <div class="flex flex-col md:flex-row md:items-start justify-between gap-4">
+            <div class="max-w-2xl space-y-1.5">
+              <h2 class="font-editorial text-2xl sm:text-3xl font-bold text-[#F8FAFC]">Projetos e Espaços de Trabalho</h2>
+              <p class="text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
+                Organize seus estudos, trabalhos e atividades. Crie ambientes personalizados para conversar com o Gemini, armazenar instruções e manter o contexto de cada projeto.
+              </p>
             </div>
-            <p class="text-xs mt-1.5 leading-relaxed" style="color: var(--text-secondary);">${escapeHtml(p.instructions)}</p>
+            <button type="button" onclick="openProjectModal(event)" class="primary-action-btn shrink-0 min-h-[40px] px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] text-xs font-bold inline-flex items-center gap-2 shadow-sm transition">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              <span>Novo Projeto</span>
+            </button>
           </div>
-          <button type="button" onclick="attachProjectToChat('${p.id}')" class="w-full min-h-[38px] py-2 rounded-xl text-xs font-semibold hover:opacity-85" style="background-color: var(--accent-soft); color: var(--accent);">
-            Abrir no Chat →
-          </button>
+
+          <!-- Barra de Filtros, Pesquisa, Ordenação e Visualização (Grade/Lista) -->
+          <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="projectsUiState.filter='all'; renderProjectsView();" class="min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-semibold transition ${projectsUiState.filter === 'all' ? 'bg-[#10B981]/15 border border-[#10B981]/40 text-[#34D399]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'}">
+                Todos os Projetos (${projects.length})
+              </button>
+              <button type="button" onclick="projectsUiState.filter='favorites'; renderProjectsView();" class="min-h-[34px] px-3 py-1.5 rounded-xl text-xs font-semibold transition ${projectsUiState.filter === 'favorites' ? 'bg-[#10B981]/15 border border-[#10B981]/40 text-[#34D399]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'}">
+                Favoritos
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+              <div class="relative min-w-[190px] flex-1 sm:flex-initial">
+                <svg class="w-3.5 h-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input
+                  type="text"
+                  value="${escapeHtml(projectsUiState.search)}"
+                  oninput="projectsUiState.search=this.value; renderProjectsView();"
+                  placeholder="Filtrar projetos..."
+                  class="w-full min-h-[34px] pl-8 pr-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs text-[#F8FAFC] placeholder-[#64748B] outline-none focus:border-[#10B981]"
+                />
+              </div>
+
+              <select onchange="projectsUiState.sortBy=this.value; renderProjectsView();" aria-label="Ordenar projetos por" class="min-h-[34px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] text-xs text-[#F8FAFC] outline-none focus:border-[#10B981] cursor-pointer">
+                <option value="recent" ${projectsUiState.sortBy === 'recent' ? 'selected' : ''}>Ordenar: Recentes</option>
+                <option value="name" ${projectsUiState.sortBy === 'name' ? 'selected' : ''}>Ordenar: Nome (A–Z)</option>
+                <option value="conversations" ${projectsUiState.sortBy === 'conversations' ? 'selected' : ''}>Ordenar: Mais conversas</option>
+              </select>
+
+              <div class="inline-flex rounded-xl border border-[#2A2F3A] bg-[#1A1D24] p-0.5">
+                <button type="button" onclick="projectsUiState.layout='grid'; renderProjectsView();" aria-label="Visualização em grade" title="Visualização em grade" class="p-1.5 rounded-lg transition ${projectsUiState.layout === 'grid' ? 'bg-[#10B981] text-[#0F1115]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'}">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                </button>
+                <button type="button" onclick="projectsUiState.layout='list'; renderProjectsView();" aria-label="Visualização em lista" title="Visualização em lista" class="p-1.5 rounded-lg transition ${projectsUiState.layout === 'list' ? 'bg-[#10B981] text-[#0F1115]' : 'text-[#94A3B8] hover:text-[#F8FAFC]'}">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Meus Projetos (Cards Enriquecidos) -->
+          <div class="space-y-3">
+            <h3 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Meus Projetos</h3>
+
+            ${filtered.length ? `
+              <div class="${projectsUiState.layout === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'flex flex-col gap-3'}">
+                ${filtered.map(p => {
+                  const linkedCount = conversations.filter(c => c.projectId === p.id).length;
+                  const hasInstructions = Boolean(p.instructions && p.instructions.trim());
+                  const isMenuOpen = openProjectCardMenuId === p.id;
+
+                  return `
+                    <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981]/50 p-5 flex flex-col justify-between gap-4 transition relative">
+                      <div class="space-y-3">
+                        <div class="flex items-start justify-between gap-3">
+                          <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-10 h-10 rounded-xl bg-[#10B981]/12 border border-[#10B981]/25 flex items-center justify-center shrink-0">
+                              <svg class="w-5 h-5 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                            </div>
+                            <div class="min-w-0">
+                              <h4 class="text-base font-bold text-[#F8FAFC] truncate">${escapeHtml(p.name)}</h4>
+                              <span class="text-[11px] text-[#64748B]">${formatRelativeProjectDate(p.updatedAt || p.createdAt)}</span>
+                            </div>
+                          </div>
+
+                          <div class="flex items-center gap-1 shrink-0 project-card-menu-wrap relative">
+                            <button type="button" onclick="toggleProjectFavorite(event, '${p.id}')" title="${p.favorite ? 'Remover dos favoritos' : 'Marcar como favorito'}" class="w-8 h-8 rounded-lg hover:bg-[#1A1D24] flex items-center justify-center text-sm ${p.favorite ? 'text-amber-400' : 'text-[#64748B] hover:text-[#F8FAFC]'} transition">
+                              ${p.favorite ? '★' : '☆'}
+                            </button>
+                            <button type="button" onclick="toggleProjectCardOptions(event, '${p.id}')" aria-label="Mais opções do projeto" class="w-8 h-8 rounded-lg hover:bg-[#1A1D24] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] transition">
+                              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                            </button>
+
+                            ${isMenuOpen ? `
+                              <div class="absolute right-0 top-9 z-40 w-44 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] shadow-2xl text-xs text-[#F8FAFC]">
+                                <button type="button" onclick="openProjectWorkspace('${p.id}')" class="w-full px-3.5 py-2 text-left hover:bg-white/[0.06] flex items-center gap-2">
+                                  <span>Editar instruções</span>
+                                </button>
+                                <button type="button" onclick="duplicateProjectById(event, '${p.id}')" class="w-full px-3.5 py-2 text-left hover:bg-white/[0.06] flex items-center gap-2">
+                                  <span>Duplicar projeto</span>
+                                </button>
+                                <button type="button" onclick="deleteProject('${p.id}')" class="w-full px-3.5 py-2 text-left text-red-400 hover:bg-red-500/10 flex items-center gap-2">
+                                  <span>Excluir projeto</span>
+                                </button>
+                              </div>
+                            ` : ''}
+                          </div>
+                        </div>
+
+                        <p class="text-xs text-[#94A3B8] leading-relaxed line-clamp-2">
+                          ${escapeHtml(p.instructions || 'Ambiente pronto para receber diretrizes personalizadas para o Gemini.')}
+                        </p>
+
+                        <!-- Metadados reais do projeto -->
+                        <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1A1D24] border border-[#2A2F3A] text-[11px] font-medium ${hasInstructions ? 'text-[#34D399]' : 'text-[#64748B]'}">
+                            <span class="w-1.5 h-1.5 rounded-full ${hasInstructions ? 'bg-[#10B981]' : 'bg-[#64748B]'}"></span>
+                            ${hasInstructions ? 'Instruções ativas' : 'Sem diretrizes'}
+                          </span>
+                          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1A1D24] border border-[#2A2F3A] text-[11px] text-[#94A3B8]">
+                            <svg class="w-3.5 h-3.5 text-[#94A3B8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                            ${linkedCount} conversa${linkedCount === 1 ? '' : 's'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div class="pt-2 border-t border-[#2A2F3A] flex items-center justify-between gap-2">
+                        <button type="button" onclick="startChatInsideProject('${p.id}')" class="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#2A2F3A] bg-[#1A1D24] hover:border-[#10B981] text-xs font-semibold text-[#F8FAFC] transition">
+                          + Novo chat
+                        </button>
+                        <button type="button" onclick="openProjectWorkspace('${p.id}')" class="flex-1 min-h-[36px] px-4 py-1.5 rounded-xl bg-[#10B981]/12 border border-[#10B981]/30 hover:bg-[#10B981] text-xs font-bold text-[#34D399] hover:text-[#0F1115] transition text-center">
+                          Abrir espaço de trabalho →
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : `
+              <div class="rounded-2xl border border-dashed border-[#2A2F3A] bg-[#14171D]/60 p-8 text-center space-y-3">
+                <div class="w-11 h-11 rounded-2xl bg-[#10B981]/10 border border-[#10B981]/25 flex items-center justify-center mx-auto">
+                  <svg class="w-5 h-5 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                </div>
+                <div class="space-y-1">
+                  <p class="text-sm font-bold text-[#F8FAFC]">${projects.length ? 'Nenhum projeto corresponde ao filtro atual' : 'Nenhum espaço de trabalho criado ainda'}</p>
+                  <p class="text-xs text-[#94A3B8] max-w-md mx-auto">Crie notebooks temáticos (como Estudos, Trabalho ou Planejamento) para manter diretrizes e conversas organizadas.</p>
+                </div>
+                <button type="button" onclick="openProjectModal(event)" class="primary-action-btn min-h-[38px] px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#0F1115] text-xs font-bold transition">
+                  + Criar primeiro projeto
+                </button>
+              </div>
+            `}
+          </div>
+
+          <!-- 3 e 4. Seção Inferior: Atividades Recentes + Organize seu Conhecimento -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
+            <!-- Atividades Recentes -->
+            <div class="lg:col-span-6 space-y-2.5">
+              <h3 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Atividades Recentes</h3>
+              <div class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] p-4 space-y-2">
+                ${recentEvents.length ? recentEvents.slice(0, 4).map(ev => `
+                  <button type="button" onclick="${ev.type === 'project' ? `openProjectWorkspace('${ev.id}')` : `activeProjectId='${ev.projectId}'; openConversation('${ev.id}');`}" class="w-full p-2.5 rounded-xl hover:bg-[#1A1D24] flex items-center justify-between gap-3 text-left transition">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-8 h-8 rounded-lg bg-[#1A1D24] border border-[#2A2F3A] flex items-center justify-center shrink-0">
+                        ${ev.type === 'project'
+                          ? `<svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>`
+                          : `<svg class="w-4 h-4 text-[#34D399]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`
+                        }
+                      </div>
+                      <div class="min-w-0">
+                        <p class="text-xs font-bold text-[#F8FAFC] truncate">${escapeHtml(ev.title)}</p>
+                        <p class="text-[11px] text-[#94A3B8] truncate">${escapeHtml(ev.subtitle)}</p>
+                      </div>
+                    </div>
+                    <span class="text-[10px] text-[#64748B] shrink-0">${formatRelativeProjectDate(ev.dateIso)}</span>
+                  </button>
+                `).join('') : `
+                  <p class="text-xs text-[#64748B] py-4 text-center">Suas interações e atualizações nos projetos aparecerão aqui.</p>
+                `}
+              </div>
+            </div>
+
+            <!-- Organize seu Conhecimento (Apenas recursos realmente existentes no Nexus) -->
+            <div class="lg:col-span-6 space-y-2.5">
+              <h3 class="text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Organize seu Conhecimento</h3>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button type="button" onclick="openProjectModal(event)" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-2 transition">
+                  <div class="w-9 h-9 rounded-xl bg-[#10B981]/12 border border-[#10B981]/25 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                  </div>
+                  <p class="text-xs font-bold text-[#F8FAFC]">Notebooks</p>
+                  <p class="text-[11px] text-[#94A3B8] leading-snug">Ambientes temáticos com contexto isolado.</p>
+                </button>
+
+                <button type="button" onclick="openSettings('ia', event)" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-2 transition">
+                  <div class="w-9 h-9 rounded-xl bg-[#10B981]/12 border border-[#10B981]/25 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
+                  </div>
+                  <p class="text-xs font-bold text-[#F8FAFC]">Diretrizes IA</p>
+                  <p class="text-[11px] text-[#94A3B8] leading-snug">Controle de contexto e tom do Agente Gemini.</p>
+                </button>
+
+                <button type="button" onclick="openNexusHistoryModal(event)" class="rounded-2xl border border-[#2A2F3A] bg-[#14171D] hover:border-[#10B981] p-4 text-left space-y-2 transition">
+                  <div class="w-9 h-9 rounded-xl bg-[#10B981]/12 border border-[#10B981]/25 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-[#10B981]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+                  </div>
+                  <p class="text-xs font-bold text-[#F8FAFC]">Conversas</p>
+                  <p class="text-[11px] text-[#94A3B8] leading-snug">Histórico completo e trilha de ações autorizadas.</p>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-      `).join('');
+      `;
     }
 
         let openNotebookMenuId = null;
@@ -3095,17 +3655,6 @@ if (window.pdfjsLib) {
       }
 
       deleteProject(projectId);
-    }
-
-    function deleteProject(id) {
-      const user = getCurrentUser();
-      if (!user) return;
-      user.projects = (user.projects || []).filter(p => p.id !== id);
-      if (activeProjectId === id) clearActiveProject();
-      saveCurrentUser(user);
-      renderProjectsView();
-      renderConversationList();
-      showToast('Notebook excluído.', null, 'info');
     }
 
     // =========================================================================
