@@ -5035,13 +5035,16 @@ function renderRoutineOverviewBar() {
         let trendCls = 'bg-[#1A1D24] text-[#94A3B8] border-[#2A2F3A]';
         let barColor = 'bg-[#10B981]';
 
-        if (cStat.sched > 0 && cStat.rate < 50) {
-          trendLabel = 'Em queda';
-          trendCls = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
-          barColor = 'bg-amber-400';
+        if (pStat.done === 0 && cStat.done > 0) {
+          trendLabel = 'Melhorando';
+          trendCls = 'bg-[#10B981]/15 text-[#34D399] border-[#10B981]/30';
         } else if (diff >= 10) {
           trendLabel = 'Melhorando';
           trendCls = 'bg-[#10B981]/15 text-[#34D399] border-[#10B981]/30';
+        } else if (pStat.done > 0 && diff <= -10) {
+          trendLabel = 'Em queda';
+          trendCls = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+          barColor = 'bg-amber-400';
         }
 
         return {
