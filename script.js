@@ -7630,29 +7630,38 @@ function renderRoutineOverviewBar() {
       }
     }
       function toggleInboxDrawer(forceOpen = null, focusInput = false) {
-      const body = document.getElementById('inbox-drawer-body');
-      const chev = document.getElementById('inbox-drawer-chevron');
-      if (!body) return;
-      const willOpen = forceOpen !== null ? forceOpen : !body.classList.contains('is-open');
-      body.classList.toggle('is-open', willOpen);
-      if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
-      if (willOpen && focusInput) {
-        setTimeout(() => document.getElementById('inbox-task-input')?.focus(), 80);
-      }
-    }
+  const body = document.getElementById('inbox-drawer-body');
+  const chev = document.getElementById('inbox-drawer-chevron');
+  if (!body) return;
 
-    function toggleHabitFormDrawer(forceOpen = null, focusInput = false) {
-      const body = document.getElementById('habit-form-drawer-body');
-      const chev = document.getElementById('habit-form-chevron');
-      if (!body) return;
-      const willOpen = forceOpen !== null ? forceOpen : !body.classList.contains('is-open');
-      body.classList.toggle('is-open', willOpen);
-      if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
-      if (willOpen && focusInput) {
-        setTimeout(() => document.getElementById('routine-title-input')?.focus(), 80);
-      }
-    }
+  const isCurrentlyOpen = !body.classList.contains('hidden');
+  const willOpen = forceOpen !== null ? forceOpen : !isCurrentlyOpen;
 
+  body.classList.toggle('hidden', !willOpen);
+  body.classList.toggle('is-open', willOpen);
+  if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+
+  if (willOpen && focusInput) {
+    setTimeout(() => document.getElementById('inbox-task-input')?.focus(), 80);
+  }
+}
+
+function toggleHabitFormDrawer(forceOpen = null, focusInput = false) {
+  const body = document.getElementById('habit-form-drawer-body');
+  const chev = document.getElementById('habit-form-chevron');
+  if (!body) return;
+
+  const isCurrentlyOpen = !body.classList.contains('hidden');
+  const willOpen = forceOpen !== null ? forceOpen : !isCurrentlyOpen;
+
+  body.classList.toggle('hidden', !willOpen);
+  body.classList.toggle('is-open', willOpen);
+  if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+
+  if (willOpen && focusInput) {
+    setTimeout(() => document.getElementById('routine-title-input')?.focus(), 80);
+  }
+}
 
     function addInboxTask(e) {
   e.preventDefault();
