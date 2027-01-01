@@ -4341,156 +4341,300 @@ function renderRoutineOverviewBar() {
       showToast(`🛡️ Escudo ativado para ${formatDisplayDate(iso)}! Clique novamente se quiser desfazer.`, null, 'success');
     }
 
-       function renderConsistencyHeatmapAndShield(user) {
-      const gridBox = document.getElementById('painel-consistency-heatmap');
-      const countEl = document.getElementById('streak-freeze-count');
-      const statusEl = document.getElementById('streak-freeze-status');
-      const btnEl = document.getElementById('btn-use-streak-freeze');
-      const summaryEl = document.getElementById('heatmap-active-days-summary');
-      if (!user || !gridBox) return;
+    const MONTH_NAMES_PT = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+];
 
-      ensureUserWeeklyStreakShield(user);
-      const freezeSet = new Set(user.streakFreezeDates || []);
-      const targetIso = activeDateStr || getLocalDateISO();
-      const isTargetProtected = freezeSet.has(targetIso);
+const MONTH_SHORT_PT = [
+  'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
+  'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'
+];
 
-      if (countEl) countEl.textContent = String(user.streakFreezeAvailable ?? 1);
-      if (statusEl) {
-        statusEl.textContent = isTargetProtected
-          ? `✓ ${formatDisplayDate(targetIso)} protegido (renova toda segunda-feira)`
-          : `Protege ${formatDisplayDate(targetIso)} • +1 escudo toda segunda`;
-      }
-      if (btnEl) {
-        if (isTargetProtected) {
-          btnEl.disabled = false;
-          btnEl.textContent = `Remover escudo (${formatDisplayDate(targetIso).slice(0, 5)})`;
-          btnEl.style.opacity = '1';
-        } else {
-          btnEl.disabled = (user.streakFreezeAvailable || 0) <= 0;
-          btnEl.textContent = `Proteger ${formatDisplayDate(targetIso).slice(0, 5)}`;
-          btnEl.style.opacity = btnEl.disabled ? '0.55' : '1';
-        }
-      }
+function getDedicatedMinutesForDate(user, isoStr) {
+  const st = getCompletionStatsForDate(user, isoStr);
+  if (!st.scheduled || !st.scheduled.length) return 0;
+  const dayLog = user.logs?.[isoStr] || {};
+  let totalMins = 0;
 
-      // Janela móvel real de 84 dias (12 semanas exatas) terminando HOJE no mundo real
-      // Amanhã, tanto o início quanto o fim avançam 1 dia real automaticamente
-      const today = parseLocalDate(getLocalDateISO());
-      const startOfGrid = new Date(today);
-      startOfGrid.setDate(today.getDate() - 83);
+  st.scheduled.forEach(r => {
+    const isDone = Array.isArray(dayLog) ? dayLog.includes(r.id) : Boolean(dayLog[r.id]);
+    if (!isDone) return;
 
-      // Os 7 dias da semana alinhados exatamente às 7 linhas da janela móvel
-      const rowWeekdays = [];
-      for (let r = 0; r < 7; r++) {
-        const d = new Date(startOfGrid);
-        d.setDate(startOfGrid.getDate() + r);
-        rowWeekdays.push(WEEKDAY_SHORT[d.getDay()]);
-      }
-
-      const weeks = [];
-      let activeDaysCount = 0;
-      const cursor = new Date(startOfGrid);
-
-      for (let w = 0; w < 12; w++) {
-        const col = [];
-        for (let r = 0; r < 7; r++) {
-          const iso = getLocalDateISO(cursor);
-          const st = getCompletionStatsForDate(user, iso);
-          const shielded = freezeSet.has(iso);
-          const isToday = iso === getLocalDateISO(today);
-          const isSelected = iso === targetIso;
-          const dayNumber = String(cursor.getDate()).padStart(2, '0');
-          const monthLabel = cursor.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '');
-
-          if ((st.total > 0 && st.done > 0) || shielded) {
-            activeDaysCount++;
-          }
-
-          col.push({
-            iso,
-            st,
-            shielded,
-            isToday,
-            isSelected,
-            dayNumber,
-            monthLabel,
-            weekday: WEEKDAY_SHORT[cursor.getDay()]
-          });
-          cursor.setDate(cursor.getDate() + 1);
-        }
-        weeks.push(col);
-      }
-
-      if (summaryEl) {
-        summaryEl.textContent = `${activeDaysCount} dia${activeDaysCount === 1 ? '' : 's'} ativo${activeDaysCount === 1 ? '' : 's'} (${formatDisplayDate(getLocalDateISO(startOfGrid)).slice(0, 5)} até hoje)`;
-      }
-
-      const getCellStyle = (cell) => {
-        if (cell.shielded) {
-          return 'bg-sky-400 border-sky-200 text-slate-950 font-extrabold shadow-sm';
-        }
-        if (cell.st.total === 0 || cell.st.done === 0) {
-          return 'bg-[#1A1D24] border-[#2A2F3A] text-[#64748B] font-medium';
-        }
-        if (cell.st.pct >= 100) {
-          return 'bg-[#10B981] border-[#34D399] text-slate-950 font-extrabold shadow-sm';
-        }
-        if (cell.st.pct >= 80) {
-          return 'bg-[#10B981]/75 border-[#10B981] text-white font-bold';
-        }
-        if (cell.st.pct >= 40) {
-          return 'bg-[#10B981]/50 border-[#10B981]/70 text-white font-semibold';
-        }
-        return 'bg-[#10B981]/25 border-[#10B981]/50 text-[#CBD5E1] font-semibold';
-      };
-
-      gridBox.innerHTML = `
-        <div class="inline-flex items-start gap-2.5 min-w-max select-none">
-          <!-- Coluna fixa dos dias da semana com altura exata (h-7 = 28px) igual aos blocos -->
-          <div class="flex flex-col gap-1.5 pt-5">
-            ${rowWeekdays.map(wd => `
-              <div class="h-7 flex items-center justify-end pr-1 text-[11px] font-bold tracking-tight" style="color: var(--text-secondary);">
-                ${wd}
-              </div>
-            `).join('')}
-          </div>
-
-          <!-- 12 colunas de semanas com cabeçalho do mês e dia numérico dentro de cada bloco -->
-          <div class="flex items-start gap-1.5">
-            ${weeks.map((col, colIdx) => {
-              const firstCell = col[0];
-              const prevFirst = colIdx > 0 ? weeks[colIdx - 1][0] : null;
-              const showMonth = colIdx === 0 || firstCell.monthLabel !== prevFirst.monthLabel;
-              return `
-                <div class="flex flex-col gap-1.5">
-                  <div class="h-3.5 text-[10px] font-bold uppercase tracking-wider text-center ${showMonth ? 'text-[#34D399]' : 'opacity-0'}">
-                    ${firstCell.monthLabel}
-                  </div>
-                  ${col.map(cell => {
-                    const tip = cell.shielded
-                      ? `🛡️ ${cell.weekday}, ${formatDisplayDate(cell.iso)} — Protegido com Escudo`
-                      : `${cell.weekday}, ${formatDisplayDate(cell.iso)} — ${cell.st.pct}% (${cell.st.done}/${cell.st.total})`;
-                    const ring = cell.isSelected
-                      ? 'ring-2 ring-white ring-offset-1 ring-offset-[#0F1115]'
-                      : (cell.isToday ? 'ring-1 ring-[#34D399]' : '');
-                    return `
-                      <button
-                        type="button"
-                        onclick="handleDateChange('${cell.iso}')"
-                        title="${escapeHtml(tip)}"
-                        aria-label="${escapeHtml(tip)}"
-                        class="w-7 h-7 rounded-md border text-[10px] flex items-center justify-center transition hover:scale-105 ${getCellStyle(cell)} ${ring}"
-                      >
-                        ${cell.dayNumber}
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-      `;
+    if (r.durationMinutes) {
+      totalMins += Number(r.durationMinutes);
+    } else if (r.endTime && /^\d{2}:\d{2}$/.test(r.endTime)) {
+      const [sh, sm] = r.time.split(':').map(Number);
+      const [eh, em] = r.endTime.split(':').map(Number);
+      const diff = (eh * 60 + em) - (sh * 60 + sm);
+      totalMins += diff > 0 ? diff : 60;
+    } else {
+      totalMins += 60;
     }
+  });
+
+  return totalMins;
+}
+
+function formatMinutesCompact(mins) {
+  if (!mins || mins <= 0) return '0min';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${h}h${String(m).padStart(2, '0')}`;
+  if (h > 0) return `${h}h00`;
+  return `${m}min`;
+}
+
+function showHeatmapDayTooltip(event, isoStr) {
+  const user = getCurrentUser();
+  const tip = document.getElementById('heatmap-floating-tooltip');
+  if (!user || !tip) return;
+
+  const dateObj = parseLocalDate(isoStr);
+  const formattedLong = dateObj.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
+  const freezeSet = new Set(user.streakFreezeDates || []);
+  const shielded = freezeSet.has(isoStr);
+  const st = getCompletionStatsForDate(user, isoStr);
+  const dedicatedMins = getDedicatedMinutesForDate(user, isoStr);
+
+  if (shielded) {
+    tip.innerHTML = `
+      <p class="font-bold text-sky-300 border-b border-[#2A2F3A] pb-1">🛡️ ${escapeHtml(formattedLong)}</p>
+      <p class="text-[#CBD5E1] text-[11px]">• Dia protegido com Escudo de Sequência.</p>
+    `;
+  } else if (st.total === 0) {
+    tip.innerHTML = `
+      <p class="font-bold text-[#F8FAFC] border-b border-[#2A2F3A] pb-1">${escapeHtml(formattedLong)}</p>
+      <p class="text-[#94A3B8] text-[11px]">• Dia livre (sem atividades programadas).</p>
+    `;
+  } else {
+    tip.innerHTML = `
+      <p class="font-bold text-[#F8FAFC] border-b border-[#2A2F3A] pb-1">${escapeHtml(formattedLong)}</p>
+      <ul class="space-y-1 text-[11px] text-[#CBD5E1]">
+        <li>• Hábitos concluídos: <strong class="text-[#34D399]">${st.done}/${st.total}</strong></li>
+        <li>• Aproveitamento: <strong class="text-[#34D399]">${st.pct}%</strong></li>
+        <li>• Tempo dedicado: <strong class="text-[#F8FAFC]">${formatMinutesCompact(dedicatedMins)}</strong></li>
+      </ul>
+    `;
+  }
+
+  tip.classList.remove('hidden');
+
+  const rect = event.currentTarget.getBoundingClientRect();
+  const tipWidth = 224;
+  const tipHeight = tip.offsetHeight || 96;
+  const margin = 10;
+
+  let left = rect.right + 10;
+  if (left + tipWidth > window.innerWidth - margin) {
+    left = rect.left - tipWidth - 10;
+  }
+  if (left < margin) {
+    left = Math.max(margin, Math.min(window.innerWidth - tipWidth - margin, rect.left + rect.width / 2 - tipWidth / 2));
+  }
+
+  let top = rect.top + rect.height / 2 - tipHeight / 2;
+  top = Math.max(margin, Math.min(window.innerHeight - tipHeight - margin, top));
+
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+}
+
+function hideHeatmapDayTooltip() {
+  document.getElementById('heatmap-floating-tooltip')?.classList.add('hidden');
+}
+
+function renderConsistencyHeatmapAndShield(user) {
+  const gridBox = document.getElementById('painel-consistency-heatmap');
+  const countEl = document.getElementById('streak-freeze-count');
+  const statusEl = document.getElementById('streak-freeze-status');
+  const btnEl = document.getElementById('btn-use-streak-freeze');
+  const summaryEl = document.getElementById('heatmap-active-days-summary');
+  const periodPill = document.getElementById('heatmap-period-pill');
+  if (!user || !gridBox) return;
+
+  ensureUserWeeklyStreakShield(user);
+  const freezeSet = new Set(user.streakFreezeDates || []);
+  const targetIso = activeDateStr || getLocalDateISO();
+  const isTargetProtected = freezeSet.has(targetIso);
+
+  if (countEl) countEl.textContent = String(user.streakFreezeAvailable ?? 1);
+  if (statusEl) {
+    statusEl.textContent = isTargetProtected
+      ? `• ${formatDisplayDate(targetIso).slice(0, 5)} protegido`
+      : `• Renova seg.`;
+  }
+  if (btnEl) {
+    if (isTargetProtected) {
+      btnEl.disabled = false;
+      btnEl.textContent = `Remover escudo (${formatDisplayDate(targetIso).slice(0, 5)})`;
+      btnEl.style.opacity = '1';
+    } else {
+      btnEl.disabled = (user.streakFreezeAvailable || 0) <= 0;
+      btnEl.textContent = `Proteger ${formatDisplayDate(targetIso).slice(0, 5)}`;
+      btnEl.style.opacity = btnEl.disabled ? '0.55' : '1';
+    }
+  }
+
+  const today = parseLocalDate(getLocalDateISO());
+  const todayIso = getLocalDateISO(today);
+
+  // Calcula dinamicamente os 3 meses móveis: [M-2, M-1, Mês Atual]
+  // Ex: Em Dezembro -> Outubro, Novembro, Dezembro. Quando virar Janeiro -> Novembro, Dezembro, Janeiro.
+  const monthsToRender = [];
+  for (let offset = -2; offset <= 0; offset++) {
+    const refDate = new Date(today.getFullYear(), today.getMonth() + offset, 1);
+    monthsToRender.push({
+      year: refDate.getFullYear(),
+      month: refDate.getMonth(),
+      name: MONTH_NAMES_PT[refDate.getMonth()],
+      shortName: MONTH_SHORT_PT[refDate.getMonth()]
+    });
+  }
+
+  if (periodPill) {
+    const firstM = monthsToRender[0];
+    const lastM = monthsToRender[2];
+    const yearLabel = firstM.year === lastM.year
+      ? `${firstM.shortName} – ${lastM.shortName} ${lastM.year}`
+      : `${firstM.shortName}/${String(firstM.year).slice(-2)} – ${lastM.shortName}/${String(lastM.year).slice(-2)}`;
+    periodPill.textContent = yearLabel;
+  }
+
+  let totalScheduledDays3M = 0;
+  let totalActiveDays3M = 0;
+
+  const getCellClasses = (st, shielded, isFuture) => {
+    if (isFuture) {
+      return 'bg-[#0F1115]/40 border-[#2A2F3A]/40 text-[#475569] cursor-default opacity-45';
+    }
+    if (shielded) {
+      return 'bg-sky-400 border-sky-200 text-slate-950 font-extrabold shadow-sm';
+    }
+    if (st.total === 0) {
+      return 'bg-[#0F1115] border-dashed border-[#2A2F3A] text-[#64748B] font-normal';
+    }
+    if (st.done === 0) {
+      return 'bg-[#14171D] border-[#2A2F3A] text-[#94A3B8] font-medium';
+    }
+    if (st.pct >= 100) {
+      return 'bg-[#10B981] border-[#34D399] text-slate-950 font-extrabold shadow-sm';
+    }
+    if (st.pct >= 50) {
+      return 'bg-[#10B981]/65 border-[#10B981] text-white font-bold';
+    }
+    return 'bg-[#10B981]/30 border-[#10B981]/55 text-[#E2E8F0] font-semibold';
+  };
+
+  gridBox.innerHTML = monthsToRender.map(mObj => {
+    const firstDayOfMonth = new Date(mObj.year, mObj.month, 1);
+    const daysInMonth = new Date(mObj.year, mObj.month + 1, 0).getDate();
+
+    // Converte getDay() (0=Dom..6=Sáb) para índice Segunda=0 .. Domingo=6
+    const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
+
+    let monthScheduledDays = 0;
+    let monthActiveDays = 0;
+    let cellsHtml = '';
+
+    // Células vazias antes do dia 1 para alinhar exatamente ao dia da semana real
+    for (let empty = 0; empty < startOffset; empty++) {
+      cellsHtml += `<div class="h-9 rounded-lg"></div>`;
+    }
+
+    // Loop exato de 1 até daysInMonth (28, 29, 30 ou 31) sem nunca repetir ou pular dias
+    for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
+      const cellDate = new Date(mObj.year, mObj.month, dayNum);
+      const iso = getLocalDateISO(cellDate);
+      const isFuture = cellDate > today;
+      const st = isFuture ? { done: 0, total: 0, pct: 0 } : getCompletionStatsForDate(user, iso);
+      const shielded = freezeSet.has(iso);
+      const isToday = iso === todayIso;
+      const isSelected = iso === targetIso;
+
+      if (!isFuture) {
+        if (st.total > 0 || shielded) {
+          monthScheduledDays++;
+          totalScheduledDays3M++;
+        }
+        if ((st.total > 0 && st.done > 0) || shielded) {
+          monthActiveDays++;
+          totalActiveDays3M++;
+        }
+      }
+
+      const colorClasses = getCellClasses(st, shielded, isFuture);
+      const ringClasses = isSelected
+        ? 'ring-2 ring-white ring-offset-2 ring-offset-[#1A1D24]'
+        : (isToday ? 'ring-1 ring-[#34D399]' : '');
+
+      if (isFuture) {
+        cellsHtml += `
+          <div class="h-9 rounded-lg border flex items-center justify-center text-xs ${colorClasses}">
+            ${dayNum}
+          </div>
+        `;
+      } else {
+        cellsHtml += `
+          <button
+            type="button"
+            onmouseenter="showHeatmapDayTooltip(event, '${iso}')"
+            onmouseleave="hideHeatmapDayTooltip()"
+            onfocus="showHeatmapDayTooltip(event, '${iso}')"
+            onblur="hideHeatmapDayTooltip()"
+            onclick="handleDateChange('${iso}')"
+            aria-label="${dayNum} de ${mObj.name}: ${shielded ? 'Protegido' : st.total === 0 ? 'Dia livre' : `${st.pct}% concluído`}"
+            class="h-9 rounded-lg border flex items-center justify-center text-xs transition-transform hover:scale-105 ${colorClasses} ${ringClasses}"
+          >
+            ${dayNum}
+          </button>
+        `;
+      }
+    }
+
+    const monthPct = monthScheduledDays > 0
+      ? Math.round((monthActiveDays / monthScheduledDays) * 100)
+      : 0;
+
+    return `
+      <div class="rounded-2xl border border-[#2A2F3A] bg-[#1A1D24] p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-sm font-bold text-[#F8FAFC]">${mObj.name}</h4>
+          <span class="text-[11px] font-semibold text-[#94A3B8]">
+            ${monthScheduledDays > 0 ? `${monthPct}% ativo` : 'Sem registros'}
+          </span>
+        </div>
+
+        <!-- Cabeçalho fixo Seg a Dom -->
+        <div class="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold text-[#94A3B8]">
+          <span>Seg</span>
+          <span>Ter</span>
+          <span>Qua</span>
+          <span>Qui</span>
+          <span>Sex</span>
+          <span>Sáb</span>
+          <span>Dom</span>
+        </div>
+
+        <!-- Grade exata dos dias do mês -->
+        <div class="grid grid-cols-7 gap-1.5">
+          ${cellsHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  // Atualiza o resumo factual no rodapé
+  if (summaryEl) {
+    if (totalScheduledDays3M === 0) {
+      summaryEl.innerHTML = `Nenhum dia com atividades programadas nos últimos 3 meses. Cadastre seus hábitos na <strong class="text-[#34D399]">Agenda de Rotina</strong>.`;
+    } else {
+      const rate3M = Math.round((totalActiveDays3M / totalScheduledDays3M) * 100);
+      const lead = rate3M >= 65 ? 'Sua consistência está evoluindo! ' : '';
+      summaryEl.innerHTML = `${lead}Você registrou atividades em <strong class="text-[#34D399]">${totalActiveDays3M} de ${totalScheduledDays3M} dias</strong> programados (${rate3M}%).`;
+    }
+  }
+}
 
     function copyNaturalWeeklySummary() {
       const user = getCurrentUser();
