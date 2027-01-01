@@ -2357,6 +2357,14 @@ if (window.pdfjsLib) {
         el.classList.remove('is-entering');
       });
       
+            isSidebarCollapsed = false;
+      const sb = document.getElementById('main-sidebar');
+      if (sb) {
+        sb.classList.remove('w-16');
+        sb.classList.add('w-60');
+        sb.querySelectorAll('.sidebar-label').forEach(el => el.classList.remove('hidden'));
+      }
+
       document.getElementById('landing-screen').classList.add('hidden');
       document.getElementById('auth-screen').classList.add('hidden');
       document.getElementById('app-screen').classList.remove('hidden');

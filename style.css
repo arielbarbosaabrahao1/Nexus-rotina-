@@ -892,7 +892,15 @@
 .hidden,
 [hidden],
 .ux-modal-backdrop.hidden,
-[role="dialog"].hidden {
+[role="dialog"].hidden,
+#nexus-voice-overlay.hidden,
+#gemini-settings-popover.hidden {
   display: none !important;
   pointer-events: none !important;
+}
+
+@media (min-width: 768px) {
+  #main-sidebar:not(.w-16) .sidebar-label {
+    display: inline-block !important;
+  }
 }
