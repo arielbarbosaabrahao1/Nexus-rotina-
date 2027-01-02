@@ -940,18 +940,18 @@
    PERSPECTIVA 3D DO MOCKUP NA HERO (SEGUNDA IMAGEM)
    ========================================================= */
 .nexus-hero-stage {
-  perspective: 1400px;
+  perspective: 1500px;
 }
 
 .nexus-hero-tilt-card {
-  transform: rotateY(-10deg) rotateX(4deg) rotateZ(-0.8deg);
+  transform: rotateY(-15deg) rotateX(5deg) rotateZ(-1.2deg);
   transform-style: preserve-3d;
   transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.45s ease;
 }
 
 .nexus-hero-tilt-card:hover {
-  transform: rotateY(-4deg) rotateX(1.5deg) rotateZ(0deg) translateY(-4px);
-  box-shadow: 0 36px 90px rgba(16, 185, 129, 0.14), 0 25px 60px rgba(0, 0, 0, 0.8);
+  transform: rotateY(-6deg) rotateX(2deg) rotateZ(0deg) translateY(-4px);
+  box-shadow: 0 36px 90px rgba(16, 185, 129, 0.16), 0 25px 60px rgba(0, 0, 0, 0.85);
 }
 
 @media (max-width: 1023px) {
